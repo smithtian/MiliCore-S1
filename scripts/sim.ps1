@@ -7,5 +7,5 @@ try {
   & "$bin/xelab.bat" tb -timescale 1ns/1ps -s testbench
   if ($LASTEXITCODE) {throw 'xelab failed'}
   & "$bin/xsim.bat" testbench -runall -log regression.log
-  if ($LASTEXITCODE -or !(Select-String 'PASS 1024' regression.log -Quiet)) {throw 'simulation failed'}
+  if ($LASTEXITCODE -or !(Select-String 'PASS 1024 four-hart' regression.log -Quiet)) {throw 'simulation failed'}
 } finally {Pop-Location}

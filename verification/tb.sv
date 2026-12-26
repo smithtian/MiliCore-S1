@@ -41,8 +41,8 @@ module tb;
    if(ch==10) begin
      $display("UART %s",line);
      case(lines)
-       0:if(line!="MiliCore-S1 v0.4 75MHz") $fatal(1,"boot");
-       1:if(line!="LOCK=1024 LRSC=1024 AMO=1024 PASS") $fatal(1,"atomics");
+       0:if(line!="MiliCore-S1 v0.5 4x75MHz") $fatal(1,"boot");
+       1:if(line!="IPI=12 LOCK=2048 LRSC=2048 AMO=2048 PASS") $fatal(1,"atomics");
        2:if(line!="round=256 timer=1") $fatal(1,"RX or timer");
        3:if(line.substr(0,19)!="IPC 1024 PASS ticks=" || line.len()<21) $fatal(1,"IPC");
        default:$fatal(1,"unexpected line");
@@ -50,51 +50,58 @@ module tb;
      lines=lines+1; line="";
    end else if(ch!=13) line={line,ch};
  end
- integer irq0=0,irq1=0,timer0=0,timer1=0;
- always @(posedge clk) if(!reset) begin
-   if(demo.hart[0].cpu.ex && demo.hart[0].cpu.advance && demo.hart[0].cpu.irq)
-     if(demo.hart[0].cpu.software_irq) irq0<=irq0+1; else timer0<=timer0+1;
-   if(demo.hart[1].cpu.ex && demo.hart[1].cpu.advance && demo.hart[1].cpu.irq)
-     if(demo.hart[1].cpu.software_irq) irq1<=irq1+1; else timer1<=timer1+1;
+ integer ipi[0:3],timers[0:3],missed[0:3];
+ for(genvar h=0;h<4;h=h+1) begin: monitor
+   always @(posedge clk) begin
+     if(reset) begin ipi[h]<=0; timers[h]<=0; missed[h]<=0; end
+     else begin
+       if(demo.hart[h].cpu.ex && demo.hart[h].cpu.advance && demo.hart[h].cpu.irq)
+         if(demo.hart[h].cpu.software_irq) ipi[h]<=ipi[h]+1;
+         else timers[h]<=timers[h]+1;
+       if(!demo.ext[h] || (demo.accept && demo.sel==h)) missed[h]<=0;
+       else if(demo.accept) begin
+         if(missed[h]>=3) $fatal(1,"starvation hart=%d",h);
+         missed[h]<=missed[h]+1;
+       end
+     end
+   end
  end
- integer cycles=0,msgs=0,replies=0,confirmed=0,contention=0;
+ integer cycles=0,rounds=0,hop=0,contested=0;
+ logic [31:0] token;
  initial begin
    repeat(5) @(negedge clk);
    reset=0;
  end
  always @(posedge clk) if(!reset) begin
-   lfsr<={lfsr[14:0],lfsr[15]^lfsr[13]^lfsr[12]^lfsr[10]};
+   lfsr<={lfsr[14:0],lfsr[13]^lfsr[15]^lfsr[12]^lfsr[10]};
    cycles<=cycles+1;
-   if(cycles>1800000 || leds[2] || check_leds[2])
-     $fatal(1,"failure cycle=%d led=%h check=%h pc=%h %h testpc=%h",cycles,leds,check_leds,demo.hart[0].pc,demo.hart[1].pc,checks.hart[0].pc);
+   if(checks.accept && checks.address==32'h20000000 && |checks.mask && checks.data==16)
+     $fatal(1,"assembly failed hart=%d",checks.sel);
+   if(cycles>2600000 || leds[2])
+     $fatal(1,"failure cycle=%d LED=%h checks=%h pc=%h/%h/%h/%h",cycles,leds,check_leds,
+       demo.hart[0].pc,demo.hart[1].pc,demo.hart[2].pc,demo.hart[3].pc);
    if(demo.accept && &demo.ext) begin
-     contention<=contention+1;
-     if(demo.sel===demo.last) $fatal(1,"arbiter");
+     contested<=contested+1;
+     if(demo.sel!==((demo.last+1)&3)) $fatal(1,"round-robin");
    end
-   if(demo.accept && |demo.mask) case(demo.address)
-    32'h10000000:begin
-     if(demo.sel || demo.data!==msgs+1 || msgs!=confirmed) $fatal(1,"request");
-     msgs<=msgs+1;
-    end
-    32'h10000004:begin
-     if(!demo.sel || demo.data!==(msgs^32'h5a5aa5a5) || replies+1!=msgs) $fatal(1,"reply");
-     replies<=replies+1;
-    end
-    32'h20002004:if(!demo.sel && msgs>0) begin
-     if(confirmed+1!=replies) $fatal(1,"ack");
-     confirmed<=confirmed+1;
-    end
-    32'h10000010,32'h10000014,32'h10000018,32'h1000001c,
-    32'h10000008,32'h20000000,32'h20000004,32'h20002000,32'h20001000,
-    32'h20003008,32'h2000300c,32'h20003010,32'h20003014:;
-    default:$fatal(1,"wrong write");
-   endcase
-   if(confirmed>=1024 && lines==4 && check_leds===3 && contention>0 && idx==7967) begin
-      if(timer0!=1 || timer1!=1 || irq0<1024 || irq1<1024) $fatal(1,"interrupts");
-      $display("PASS UART, timer and IPI %d/%d",irq0,irq1);
-      $display("PASS 7967 writebacks including 2560 RV32M instructions");
-      $display("PASS 1024 exchanges, cycles=%d contested=%d, both ISA tests passed",cycles,contention);
-      $finish;
+   if(demo.accept && |demo.mask && demo.address==32'h10000000) begin
+     if(demo.sel!==hop) $fatal(1,"unexpected writer");
+     if(hop==0) begin
+       if(demo.data!==rounds+1) $fatal(1,"sequence");
+     end else if(demo.data!==(token^(32'h01010101<<(hop-1)))) $fatal(1,"payload");
+     token<=demo.data;
+     if(hop==3) rounds<=rounds+1;
+     hop<=(hop+1)&3;
+   end
+   if(rounds>=1024 && lines==4 && check_leds===15 && idx==7967) begin
+     for(integer k=0;k<4;k=k+1) begin
+       if(timers[k]!=1 || ipi[k]<1027) $fatal(1,"interrupt counts");
+       $display("hart %d timer=%d ipi=%d",k,timers[k],ipi[k]);
+     end
+     if(!contested) $fatal(1,"no four-way contention");
+     $display("PASS 7967 writebacks including 2560 RV32M instructions");
+     $display("PASS 1024 four-hart ring rounds, cycles=%d all-request grants=%d",cycles,contested);
+     $finish;
    end
  end
 endmodule

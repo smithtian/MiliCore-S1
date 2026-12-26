@@ -103,17 +103,23 @@ taken:
   bnez t0,fail
   sc.w t0,t1,(a4)
   beqz t0,fail
-  # Hart 1 changes one byte of hart 0's reserved word.
+  # Concurrent pairs 0/1 and 2/3 test cross-hart reservation loss.
   li a4,0x10000200
   li a6,0x20002000
-  bnez a5,writer
+  andi t3,a5,2
+  slli t3,t3,2
+  add a4,a4,t3
+  li a7,1
+  sll a7,a7,a5
+  andi t3,a5,1
+  bnez t3,writer
   sw zero,0(a4)
   lr.w t0,(a4)
-  li t0,2
+  slli t0,a7,1
   sw t0,0(a6)
 wait_reply:
   lw t0,0(a6)
-  andi t0,t0,1
+  and t0,t0,a7
   beqz t0,wait_reply
   sw t0,4(a6)
   sc.w t0,zero,(a4)
@@ -124,12 +130,12 @@ wait_reply:
   j synchronized
 writer:
   lw t0,0(a6)
-  andi t0,t0,2
+  and t0,t0,a7
   beqz t0,writer
   sw t0,4(a6)
   li t0,0x55
   sb t0,1(a4)
-  li t0,1
+  srli t0,a7,1
   sw t0,0(a6)
 synchronized:
   csrw minstret,zero
@@ -160,7 +166,7 @@ synchronized:
   li a1,7
   sw zero,12(s4)
   lw t0,0(s3)
-  addi t0,t0,22
+  addi t0,t0,29
   sw t0,8(s4)
 restart:
   div a2,a0,a1
@@ -201,6 +207,6 @@ handler:
   addi s1,s1,1
   mret
 fail:
-  li t0,4
+  li t0,16
   sw t0,0(s0)
   j fail

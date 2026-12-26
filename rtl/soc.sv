@@ -10,24 +10,37 @@ module local_ram #(parameter IMAGE="demo.hex")(
  end
 endmodule
 
-module soc #(parameter IMAGE="demo.hex", parameter integer DIV=434)(
+module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651)(
  input logic clk, reset, pause_bus, output logic [3:0] leds,
  input wire rx, output wire tx);
- wire [1:0] req,ext,ready,fault;
- wire [31:0] addr[0:1],wd[0:1];
- wire [3:0] be[0:1];
- wire [5:0] atomic_op[0:1];
- logic busy,owner,last,err;
- logic [1:0] pending;
+ localparam N=4;
+ wire [N-1:0] req,ext,ready,fault;
+ wire [31:0] addr[0:N-1],wd[0:N-1];
+ wire [3:0] be[0:N-1];
+ wire [5:0] atomic_op[0:N-1];
+ logic busy,err;
+ logic [1:0] owner,last,sel,grant;
+ logic [N-1:0] pending;
  logic [31:0] reply;
- wire sel=ext[1] && (!ext[0] || !last);
- logic modifying;
- wire accept=!busy && !modifying && |ext && !pause_bus && !reset;
+ // Rotate from last+1, then register the selected master. Each core holds
+ // its entire request until its private response register has been filled.
+ always_comb begin
+   grant=last;
+   for(integer i=N-1;i>=1;i=i-1)
+     if(ext[(last+i)%N]) grant=last+i;
+ end
+ logic modifying,selected;
+ wire choose=!busy && !modifying && !selected && |ext && !pause_bus && !reset;
+ wire accept=selected && !reset;
+ always_ff @(posedge clk) begin
+   selected<=choose;
+   if(choose) sel<=grant;
+ end
  wire [31:0] address=addr[sel], data=wd[sel];
  wire [3:0] mask=be[sel];
  wire shared_hit=address[31:15]==17'h2000;
- logic [63:0] mtime,cmp0,cmp1;
- wire [1:0] timer_irq={mtime>=cmp1,mtime>=cmp0};
+ logic [63:0] mtime,cmp[0:N-1];
+ wire [N-1:0] timer_irq;
  wire [7:0] rxbyte;
  wire rxvalid,txbusy,overrun,frame_err;
  wire uart_data=accept && address==32'h20001000;
@@ -42,8 +55,8 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=434)(
  wire [5:0] kind=atomic_op[sel];
  wire lr=kind==6'h22, sc=kind==6'h23;
  wire rmw=kind[5] && !lr && !sc;
- logic [1:0] reserved;
- logic [12:0] tag[0:1],rmw_addr;
+ logic [N-1:0] reserved;
+ logic [12:0] tag[0:N-1],rmw_addr;
  wire [12:0] word_index=address[14:2];
  wire sc_ok=reserved[sel] && tag[sel]==word_index;
  logic [4:0] operation;
@@ -77,15 +90,16 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=434)(
        if(lr) begin reserved[sel]<=1; tag[sel]<=word_index; end
        if(sc) reserved[sel]<=0;
        if((|mask) && (!sc || sc_ok))
-         for(integer k=0;k<2;k=k+1)
+         for(integer k=0;k<N;k=k+1)
            if(tag[k]==word_index) reserved[k]<=0;
      end
    end
  end
  always_ff @(posedge clk) begin
    if(reset) begin
-     busy<=0; last<=1; pending<=0; leds<=0; err<=0; owner<=0;
-     mtime<=0; cmp0<='1; cmp1<='1;
+     busy<=0; last<=N-1; pending<=0; leds<=0; err<=0; owner<=0;
+     mtime<=0;
+     for(integer k=0;k<N;k=k+1) cmp[k]<='1;
    end else begin
      mtime<=mtime+1;
      busy<=modifying || (accept && !(shared_hit && rmw));
@@ -102,18 +116,25 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=434)(
          32'h20001004:reply<={28'b0,frame_err,overrun,rxvalid,!txbusy};
          32'h20003000:reply<=mtime[31:0];
          32'h20003004:reply<=mtime[63:32];
-         32'h20003008:begin reply<=cmp0[31:0]; if(&mask) cmp0[31:0]<=data; end
-         32'h2000300c:begin reply<=cmp0[63:32]; if(&mask) cmp0[63:32]<=data; end
-         32'h20003010:begin reply<=cmp1[31:0]; if(&mask) cmp1[31:0]<=data; end
-         32'h20003014:begin reply<=cmp1[63:32]; if(&mask) cmp1[63:32]<=data; end
-         32'h20002000:begin reply<={30'b0,pending}; if(mask[0]) pending<=pending|data[1:0]; end
-         32'h20002004:if(mask[0]) pending<=pending & ~data[1:0];
-         default:err<=1;
+         32'h20002000:begin reply<={28'b0,pending}; if(mask[0]) pending<=pending|data[3:0]; end
+         32'h20002004:if(mask[0]) pending<=pending & ~data[3:0];
+         default:begin
+           err<=1;
+           for(integer k=0;k<N;k=k+1) begin
+             if(address==32'h20003008+8*k) begin
+               err<=0; reply<=cmp[k][31:0]; if(&mask) cmp[k][31:0]<=data;
+             end
+             if(address==32'h2000300c+8*k) begin
+               err<=0; reply<=cmp[k][63:32]; if(&mask) cmp[k][63:32]<=data;
+             end
+           end
+         end
        endcase
      end
    end
  end
- for(genvar h=0;h<2;h=h+1) begin: hart
+ for(genvar h=0;h<N;h=h+1) begin: hart
+   assign timer_irq[h]=mtime>=cmp[h];
    wire [31:0] pc,iq,dq;
    wire fetch;
    logic done,valid_q,error_q;

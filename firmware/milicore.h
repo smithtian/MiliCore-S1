@@ -37,7 +37,9 @@ static inline u32 read_instret(void) {
     __asm__ volatile("csrr %0,minstret":"=r"(x)::"memory");
     return x;
 }
-void benchmark(int validation);
+#define HARTS 4u
+void rendezvous(void);
+void benchmark(int validation,int parallel);
 static inline u32 hart_id(void) {
     u32 id;
     __asm__ volatile ("csrr %0,mhartid":"=r"(id));
