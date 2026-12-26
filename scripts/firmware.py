@@ -19,7 +19,7 @@ if not test:
     sp.run(['git','diff','--exit-code','HEAD','--','core*.c','coremark.h'],cwd=cm,check=True)
     sources+=['-Ifirmware','-Ibuild/coremark','firmware/port.c']
     sources+=['build/coremark/core_'+f+'.c' for f in ['main','list_join','matrix','state','util']]
-run('cc','-target','riscv32-freestanding-none','-mcpu=baseline_rv32+m-a-c','-O2','-nostdlib','-ffreestanding','-fno-stack-protector','-Wl,-T,firmware/link.ld',*sources,'-o',f'build/{name}.elf')
+run('cc','-target','riscv32-freestanding-none','-mcpu=baseline_rv32+m+a-c','-O2','-nostdlib','-ffreestanding','-fno-stack-protector','-Wl,-T,firmware/link.ld',*sources,'-o',f'build/{name}.elf')
 run('objcopy','-O','binary',f'build/{name}.elf',f'build/{name}.bin')
 data = (root/f'build/{name}.bin').read_bytes()
 assert 0 < len(data) <= 32768

@@ -16,11 +16,13 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=434)(
  wire [1:0] req,ext,ready,fault;
  wire [31:0] addr[0:1],wd[0:1];
  wire [3:0] be[0:1];
+ wire [5:0] atomic_op[0:1];
  logic busy,owner,last,err;
  logic [1:0] pending;
  logic [31:0] reply;
  wire sel=ext[1] && (!ext[0] || !last);
- wire accept=!busy && |ext && !pause_bus && !reset;
+ logic modifying;
+ wire accept=!busy && !modifying && |ext && !pause_bus && !reset;
  wire [31:0] address=addr[sel], data=wd[sel];
  wire [3:0] mask=be[sel];
  wire shared_hit=address[31:15]==17'h2000;
@@ -35,10 +37,50 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=434)(
  (* ram_style="block" *) logic [31:0] shared_mem[0:8191];
  logic [31:0] shared_q;
  logic from_ram;
- always @(posedge clk) if(accept && shared_hit) begin
-   shared_q<=shared_mem[address[14:2]];
+ // A reservation covers exactly one word. No second grant can intervene
+ // between an AMO read and its registered writeback.
+ wire [5:0] kind=atomic_op[sel];
+ wire lr=kind==6'h22, sc=kind==6'h23;
+ wire rmw=kind[5] && !lr && !sc;
+ logic [1:0] reserved;
+ logic [12:0] tag[0:1],rmw_addr;
+ wire [12:0] word_index=address[14:2];
+ wire sc_ok=reserved[sel] && tag[sel]==word_index;
+ logic [4:0] operation;
+ logic [31:0] operand,modified;
+ always_comb case(operation)
+   0:modified=shared_q+operand;
+   4:modified=shared_q^operand;
+   8:modified=shared_q|operand;
+   12:modified=shared_q&operand;
+   16:modified=$signed(shared_q)<$signed(operand) ? shared_q : operand;
+   20:modified=$signed(shared_q)>$signed(operand) ? shared_q : operand;
+   24:modified=shared_q<operand ? shared_q : operand;
+   28:modified=shared_q>operand ? shared_q : operand;
+   default:modified=operand;
+ endcase
+ wire [3:0] lanes=modifying ? 4'hf :
+   (accept && shared_hit && !rmw && (!sc || sc_ok) ? mask : 4'h0);
+ wire [31:0] payload=modifying ? modified : data;
+ wire [12:0] dest=modifying ? rmw_addr : word_index;
+ always @(posedge clk) begin
+   if(accept && shared_hit) shared_q<=shared_mem[word_index];
    for(integer j=0;j<4;j=j+1)
-     if(mask[j]) shared_mem[address[14:2]][8*j+:8]<=data[8*j+:8];
+     if(lanes[j] && !reset) shared_mem[dest][8*j+:8]<=payload[8*j+:8];
+ end
+ always_ff @(posedge clk) begin
+   if(reset) begin reserved<=0; modifying<=0; end
+   else begin
+     modifying<=accept && shared_hit && rmw;
+     if(accept && shared_hit) begin
+       operation<=kind[4:0]; operand<=data; rmw_addr<=word_index;
+       if(lr) begin reserved[sel]<=1; tag[sel]<=word_index; end
+       if(sc) reserved[sel]<=0;
+       if((|mask) && (!sc || sc_ok))
+         for(integer k=0;k<2;k=k+1)
+           if(tag[k]==word_index) reserved[k]<=0;
+     end
+   end
  end
  always_ff @(posedge clk) begin
    if(reset) begin
@@ -46,9 +88,10 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=434)(
      mtime<=0; cmp0<='1; cmp1<='1;
    end else begin
      mtime<=mtime+1;
-     busy<=accept;
+     busy<=modifying || (accept && !(shared_hit && rmw));
      if(accept) begin
        owner<=sel; last<=sel; err<=0; reply<=0; from_ram<=shared_hit;
+       if(shared_hit && sc) begin from_ram<=0; reply<={31'b0,!sc_ok}; end
        if(!shared_hit) case(address)
          32'h20000000:begin reply<={28'b0,leds}; if(mask[0]) leds<=leds|data[3:0]; end
          32'h20000004:if(mask[0]) leds<=leds & ~data[3:0];
@@ -73,23 +116,43 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=434)(
  for(genvar h=0;h<2;h=h+1) begin: hart
    wire [31:0] pc,iq,dq;
    wire fetch;
-   logic done;
-   assign ext[h]=req[h] && addr[h]>=32768;
-   wire en=req[h] && !ext[h] && !done && !reset;
-   always_ff @(posedge clk) done<=en;
-   assign ready[h]=done || (busy && owner==h);
-   assign fault[h]=!done && err;
+   logic done,valid_q,error_q;
+   logic [31:0] response;
+   assign ext[h]=req[h] && !valid_q && addr[h]>=32768;
+   wire en=req[h] && !valid_q && !ext[h] && !done && !reset;
+   // A local store completes at the BRAM write edge; it has no read response.
+   wire local_store=en && |be[h];
+   always_ff @(posedge clk) done<=en && !(|be[h]);
+   always_ff @(posedge clk) begin
+     valid_q<=!reset && (done || (busy && owner==h));
+     error_q<=!done && err;
+     response<=done ? dq : (from_ram ? shared_q : reply);
+   end
+   assign ready[h]=valid_q || local_store;
+   assign fault[h]=valid_q && error_q;
    local_ram #(.IMAGE(IMAGE)) ram(clk,fetch,en,pc[14:2],addr[h][14:2],be[h],wd[h],iq,dq);
    rv32_core #(.HART(h)) cpu(clk,reset,fetch,pc,iq,req[h],addr[h],wd[h],be[h],
-     ready[h],fault[h],done ? dq : (from_ram ? shared_q : reply),pending[h],timer_irq[h]);
+     ready[h],fault[h],response,pending[h],timer_irq[h],atomic_op[h]);
  end
 endmodule
 
 module board(input wire I_sysclk,I_rstn, input wire uart_rx, output wire uart_tx,
              output wire [3:0] O_led);
+ wire clk,locked;
+`ifdef SYNTHESIS
+ wire raw,fb,feedback;
+ MMCME2_BASE #(.CLKIN1_PERIOD(20.0),.CLKFBOUT_MULT_F(18.0),.CLKOUT0_DIVIDE_F(12.0))
+   pll(.CLKIN1(I_sysclk),.CLKFBIN(feedback),.CLKFBOUT(fb),.CLKOUT0(raw),
+       .LOCKED(locked),.PWRDWN(1'b0),.RST(1'b0));
+ BUFG loop_buf(.I(fb),.O(feedback));
+ BUFG sys_buf(.I(raw),.O(clk));
+`else
+ assign clk=I_sysclk; // drive board-level RTL simulations with the internal clock
+ assign locked=1'b1;
+`endif
  (* ASYNC_REG="TRUE" *) logic [2:0] sync=3'b111;
- always_ff @(posedge I_sysclk) sync<={sync[1:0],!I_rstn};
- soc dut(I_sysclk,sync[2],1'b0,O_led,uart_rx,uart_tx);
+ always_ff @(posedge clk) sync<={sync[1:0],!I_rstn || !locked};
+ soc #(.DIV(651)) dut(clk,sync[2],1'b0,O_led,uart_rx,uart_tx);
 endmodule
 // Single-byte receiver. Reading DATA clears sticky errors. Keep the oldest
 // unread byte on overrun. A simultaneous read and arrival takes the new byte.

@@ -1,4 +1,4 @@
-param([string]$Port,[int]$TimeoutSeconds=84)
+param([string]$Port,[int]$TimeoutSeconds=56)
 $ErrorActionPreference='Stop'
 if (!$Port) {
   $ports=@(Get-PnpDevice -Class Ports -PresentOnly | Where-Object {
@@ -23,14 +23,17 @@ try {
     while ([DateTime]::UtcNow -lt $end) {
       try { $line=$uart.ReadLine().Trim() } catch [System.TimeoutException] {continue}
       Write-Output $line
+      if ($line -match '^Compiler flags' -and $line -notmatch 'RV32IMA') {
+        throw 'This test expects v0.4 firmware at 75 MHz'
+      }
       if ($line -match 'ERROR|FAIL|Errors detected') { throw "Benchmark failed: $line" }
       if ($line -match '^Iterations\s+: (\d+)$') { $iterations=[int]$Matches[1] }
       if ($line -match 'Correct operation validated') { $valid=$true }
       if ($line -match '^cycles=(\d+) instret=(\d+)') {
         $ticks=[double]$Matches[1]
         $inst=[double]$Matches[2]
-        if (!$valid -or !$iterations -or $ticks -lt 500000000 -or !$inst) { throw 'Invalid result' }
-        'Measured {0:F6} s, {1:F3} iterations/s, {2:F3} iterations/s/MHz, CPI {3:F3}' -f ($ticks/5e7),($iterations*5e7/$ticks),($iterations*1e6/$ticks),($ticks/$inst)
+        if (!$valid -or !$iterations -or $ticks -lt 750000000 -or !$inst) { throw 'Invalid result' }
+        'Measured {0:F6} s, {1:F3} iterations/s, {2:F3} iterations/s/MHz, CPI {3:F3}' -f ($ticks/7.5e7),($iterations*7.5e7/$ticks),($iterations*1e6/$ticks),($ticks/$inst)
         $finished=$true
         break
       }

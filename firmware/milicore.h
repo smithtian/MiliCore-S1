@@ -1,5 +1,21 @@
 #pragma once
 typedef unsigned u32;
+#define CLOCK_HZ 75000000u
+// Only naturally aligned words in shared RAM support atomics.
+static inline void spin_lock(volatile u32 *p) {
+    u32 old;
+    do {
+        __asm__ volatile("amoswap.w.aq %0,%2,(%1)" : "=r"(old) : "r"(p),"r"(1) : "memory");
+    } while(old);
+}
+static inline void spin_unlock(volatile u32 *p) {
+    __asm__ volatile("amoswap.w.rl zero,zero,(%0)" :: "r"(p) : "memory");
+}
+static inline void lrsc_inc(volatile u32 *p) {
+    u32 v,status;
+    __asm__ volatile("1: lr.w.aq %0,(%2)\n addi %0,%0,1\n sc.w.rl %1,%0,(%2)\n bnez %1,1b"
+        : "=&r"(v),"=&r"(status) : "r"(p) : "memory");
+}
 typedef unsigned long long u64;
 #define REG(a) (*(volatile u32 *)(a))
 #define SET REG(0x20000000)

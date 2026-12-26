@@ -8,7 +8,7 @@
 #define HAS_PRINTF 0
 #define HAS_C99 0
 #define COMPILER_VERSION "Clang " __clang_version__
-#define COMPILER_FLAGS "-O2 RV32IM -ffreestanding -fno-stack-protector"
+#define COMPILER_FLAGS "-O2 RV32IMA -ffreestanding -fno-stack-protector"
 #define MEM_LOCATION "private BRAM (static)"
 #define MEM_METHOD MEM_STATIC
 #define SEED_METHOD SEED_VOLATILE

@@ -58,6 +58,80 @@ taken:
   jalr zero,2(zero)
   li t0,8
   bne t0,s1,fail
+  # Atomic alignment, PMA and encoding traps must have no side effects.
+  li a4,0x10000002
+  li s2,4
+  lr.w t0,(a4)
+  li s2,6
+  amoadd.w t0,t1,(a4)
+  li s2,5
+  lr.w t0,(zero)
+  li s2,7
+  amoswap.w t0,t1,(s0)
+  li s2,2
+  .word 0x1010202f  # LR with nonzero rs2
+  li t0,13
+  bne t0,s1,fail
+  # Each hart checks all word AMOs at a different address.
+  li a4,0x10000100
+  csrr a5,mhartid
+  slli a6,a5,4
+  add a4,a4,a6
+  sw zero,0(a4)
+  .macro check_amo instr,old,arg,new
+    li t1,\arg
+    \instr t2,t1,(a4)
+    li t3,\old
+    bne t2,t3,fail
+    lw t2,0(a4)
+    li t3,\new
+    bne t2,t3,fail
+  .endm
+  check_amo amoswap.w.aqrl,0,-1,-1
+  check_amo amoadd.w,-1,3,2
+  check_amo amoxor.w,2,7,5
+  check_amo amoor.w,5,8,13
+  check_amo amoand.w,13,7,5
+  check_amo amomin.w,5,-7,-7
+  check_amo amomax.w,-7,3,3
+  check_amo amomaxu.w,3,-8,-8
+  check_amo amominu.w,-8,2,2
+  lr.w t0,(a4)
+  li t1,2
+  bne t0,t1,fail
+  sc.w t0,zero,(a4)
+  bnez t0,fail
+  sc.w t0,t1,(a4)
+  beqz t0,fail
+  # Hart 1 changes one byte of hart 0's reserved word.
+  li a4,0x10000200
+  li a6,0x20002000
+  bnez a5,writer
+  sw zero,0(a4)
+  lr.w t0,(a4)
+  li t0,2
+  sw t0,0(a6)
+wait_reply:
+  lw t0,0(a6)
+  andi t0,t0,1
+  beqz t0,wait_reply
+  sw t0,4(a6)
+  sc.w t0,zero,(a4)
+  beqz t0,fail
+  lw t0,0(a4)
+  li t1,0x5500
+  bne t0,t1,fail
+  j synchronized
+writer:
+  lw t0,0(a6)
+  andi t0,t0,2
+  beqz t0,writer
+  sw t0,4(a6)
+  li t0,0x55
+  sb t0,1(a4)
+  li t0,1
+  sw t0,0(a6)
+synchronized:
   csrw minstret,zero
   csrr t0,minstret
   bnez t0,fail

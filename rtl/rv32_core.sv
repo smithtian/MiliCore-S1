@@ -2,11 +2,13 @@
 // Hold fetch address pipeline and RAM output when the WB transaction stalls.
 module rv32_core #(parameter integer HART=0)(
  input logic clk, reset,
- output logic fetch, output logic [31:0] pc, input logic [31:0] insn,
+ output logic fetch, output logic [31:0] pc, input logic [31:0] imem,
  output logic req, output logic [31:0] addr, wdata, output logic [3:0] strb,
  input logic ready, fault, input logic [31:0] rdata,
- input logic msip, mtip
+ input logic msip, mtip, output logic [5:0] atomic_op
 );
+ logic [31:0] insn,ip;
+ logic prefetched;
  logic [31:0] regs[0:31];
  logic [31:0] epc, cause, tval, tvec, scratch, status, mie;
  wire [31:0] mip={24'b0,mtip,3'b0,msip,3'b0};
@@ -51,10 +53,15 @@ module rv32_core #(parameter integer HART=0)(
  logic [63:0] cycles,retired;
  wire commit=wb && advance && !dtrap;
  logic wrote_instret;
- wire [63:0] after_wb=retired+(commit && !wrote_instret);
+ // Drain the preceding WB before reading a counter. No adder-to-CSR bypass.
+ wire counter_wait=wb && ex && op==7'h73 && insn[31] && !dtrap && !irq;
+ wire hold_ex=md_wait || counter_wait;
+ wire incr=commit && !wrote_instret;
  wire [31:0] rhs=op[5] ? b : imm;
  wire store=op==7'h23;
- wire [31:0] ea=a+(store ? simm : imm);
+ wire atom=op==7'h2f;
+ wire lr=insn[31:27]==5'b00010;
+ wire [31:0] ea=atom ? a : a+(store ? simm : imm);
  wire [11:0] csr=insn[31:20];
  wire [31:0] src=f[2] ? {27'b0,rs1} : a;
  logic [31:0] old, updated;
@@ -72,8 +79,8 @@ module rv32_core #(parameter integer HART=0)(
     12'h344:old=mip; // both pending bits are controlled by MMIO
     12'hb00,12'hc00:old=cycles[31:0];
     12'hb80,12'hc80:old=cycles[63:32];
-    12'hb02,12'hc02:old=after_wb[31:0];
-    12'hb82,12'hc82:old=after_wb[63:32];
+    12'hb02,12'hc02:old=retired[31:0];
+    12'hb82,12'hc82:old=retired[63:32];
     12'hf14:old=HART;
     default:begin old=0; known=0; end
    endcase
@@ -120,6 +127,18 @@ module rv32_core #(parameter integer HART=0)(
       7:y=a&rhs;
      endcase
     end
+    7'h2f:begin
+     // Shared RAM is the sole atomic region. All accesses are blocking
+     // and ordered, including aq/rl operations. No speculative stores.
+     mem=1; mask=lr ? 0 : 15; bad=a;
+     illegal=f!=2 || (lr && rs2!=0);
+     case(insn[31:27])
+       0,1,2,3,4,8,12,16,20,24,28:;
+       default:illegal=1;
+     endcase
+     if(|a[1:0]) begin trap=1; why=lr ? 4 : 6; end
+     else if(a[31:15]!=17'h2000) begin trap=1; why=lr ? 5 : 7; end
+    end
     7'h03,7'h23:begin
      mem=1; wr=!store;
      illegal=f[2] && (store || f[1]);
@@ -152,45 +171,49 @@ module rv32_core #(parameter integer HART=0)(
    if(illegal) begin trap=1; why=2; bad=insn; end
    if(xpc>=32768) begin trap=1; why=1; bad=xpc; end
  end
- assign fetch=advance && !md_wait && !reset;
+ assign fetch=advance && !hold_ex && !reset;
  // CSR writes to minstret replace that instruction's own increment.
- wire csr_write=advance && ex && cw && !trap && !irq && !dtrap;
+ wire csr_write=fetch && ex && cw && !trap && !irq && !dtrap;
  always_ff @(posedge clk) begin
    if(reset) begin cycles<=0; retired<=0; wrote_instret<=0; end
    else begin
-     cycles<=cycles+1;
-     if(!wrote_instret) retired<=after_wb;
+     cycles[31:0]<=cycles[31:0]+1;
+     if(&cycles[31:0]) cycles[63:32]<=cycles[63:32]+1;
+     if(incr) retired[31:0]<=retired[31:0]+1;
+     if(incr && &retired[31:0]) retired[63:32]<=retired[63:32]+1;
      if(advance) wrote_instret<=csr_write && (csr==12'hb02 || csr==12'hb82);
      if(csr_write) case(csr)
        12'hb00:cycles<={cycles[63:32],updated};
        12'hb80:cycles<={updated,cycles[31:0]};
-       12'hb02:retired<={after_wb[63:32],updated};
-       12'hb82:retired<={updated,after_wb[31:0]};
+       12'hb02:retired[31:0]<=updated;
+       12'hb82:retired[63:32]<=updated;
      endcase
    end
  end
  always_ff @(posedge clk) begin
    if(writeback) regs[rd]<=value;
    if(reset) begin
-    ex<=0; wb<=0; req<=0; pc<=0; strb<=0;
+    ex<=0; wb<=0; req<=0; pc<=0; strb<=0; prefetched<=0; atomic_op<=0;
     epc<=0; cause<=0; tval<=0; tvec<=0; scratch<=0; status<=32'h1800; mie<=0;
-   end else if(advance && md_wait) begin
+   end else if(advance && hold_ex) begin
     wb<=0; req<=0;
    end else if(advance) begin
-    ex<=1; xpc<=pc; pc<=pc+4;
+    prefetched<=1; ip<=pc; pc<=pc+4;
+    insn<=imem; ex<=prefetched; xpc<=ip;
     wb<=ex; wpc<=xpc; we<=wr; rd<=insn[11:7]; result<=y;
     req<=ex && mem; addr<=ea; width<=f;
-    strb<=store ? mask : 0; wdata<=b<<{ea[1:0],3'b0};
+    atomic_op<={atom,insn[31:27]};
+    strb<=(store || atom) ? mask : 0; wdata<=b<<{ea[1:0],3'b0};
     // Retire WB first. An interrupt cancels EX and resumes at that instruction.
     if(dtrap || (ex && (irq || trap))) begin
-     pc<=tvec; ex<=0; req<=0; wb<=0;
+     pc<=tvec; ex<=0; prefetched<=0; req<=0; wb<=0;
      epc<=dtrap ? wpc : xpc;
      cause<=dtrap ? (|strb ? 7 : 5) :
             irq ? (software_irq ? 32'h80000003 : 32'h80000007) : why;
      tval<=dtrap ? addr : irq ? 0 : bad;
      status[7]<=status[3]; status[3]<=0;
     end else if(ex) begin
-     if(jump) begin pc<=target; ex<=0; end
+     if(jump) begin pc<=target; ex<=0; prefetched<=0; end
      if(ret) begin status[3]<=status[7]; status[7]<=1; end
      if(cw) case(csr)
       12'h300:status<=32'h1800 | (updated & 32'h88);
@@ -206,15 +229,23 @@ module rv32_core #(parameter integer HART=0)(
  end
 endmodule
 
-// Three registered multiply stages, restoring division with 32 quotient bits.
+// Registered DSP input, product and output. Division uses 32 quotient bits.
 // Killing an in-flight operation on interrupt is safe: mepc points at EX.
 module rv32_muldiv(
  input wire clk,clear,start,input wire [2:0] fn,input wire [31:0] a,b,
  output wire done,output logic [31:0] value);
- localparam IDLE=0,MULT=1,PRODUCT=2,DIVIDE=3,SIGN_FIX=4,FINISH=5;
+ localparam IDLE=0,MULT=1,PRODUCT=2,DIVIDE=3,SIGN_FIX=4,FINISH=5,PIPE=6;
  logic [2:0] state;
  logic signed [32:0] ma,mb;
- (* use_dsp="yes" *) logic signed [65:0] product;
+ // Four independent 17x17 products fit DSP48E1 multipliers. Keep the
+ // unsigned low limbs positive and sign-extend only the upper limbs.
+ wire signed [16:0] al={1'b0,ma[15:0]},ah=ma[32:16];
+ wire signed [16:0] bl={1'b0,mb[15:0]},bh=mb[32:16];
+ (* use_dsp="yes" *) logic signed [33:0] ll,lh,hl,hh;
+ logic signed [33:0] ll_q,lh_q,hl_q,hh_q;
+ wire signed [34:0] cross_sum=lh_q+hl_q;
+ wire [63:0] product_q={hh_q[31:0],ll_q[31:0]}+
+     {{13{cross_sum[34]}},cross_sum,16'b0};
  logic [31:0] divisor,quotient,rem;
  logic [4:0] step;
  logic negate;
@@ -224,7 +255,8 @@ module rv32_muldiv(
  wire [31:0] magnitude=fn[1] ? rem : quotient;
  assign done=state==FINISH;
  always_ff @(posedge clk) begin
-   product<=ma*mb;
+   ll<=al*bl; lh<=al*bh; hl<=ah*bl; hh<=ah*bh;
+   ll_q<=ll; lh_q<=lh; hl_q<=hl; hh_q<=hh;
    if(clear) state<=IDLE;
    else case(state)
      IDLE:if(start) begin
@@ -242,8 +274,9 @@ module rv32_muldiv(
          rem<=0; step<=0; state<=DIVIDE;
        end
      end
-     MULT:state<=PRODUCT;
-     PRODUCT:begin value<=fn==0 ? product[31:0] : product[63:32]; state<=FINISH; end
+     MULT:state<=PIPE;
+     PIPE:state<=PRODUCT;
+     PRODUCT:begin value<=fn==0 ? product_q[31:0] : product_q[63:32]; state<=FINISH; end
      DIVIDE:begin
        rem<=trial[32] ? {rem[30:0],quotient[31]} : trial[31:0];
        quotient<={quotient[30:0],!trial[32]};
