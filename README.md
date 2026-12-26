@@ -1,4 +1,4 @@
-# MiliCore-S1 双核 RISC-V 原型 v0.2
+# MiliCore-S1 双核 RISC-V 原型 v0.3
 
 在米联客 MA703FA35T 上运行的双核 SystemVerilog SoC。两个自研三级流水核以 50 MHz 运行同一份 C 固件，通过共享 RAM 和邮箱通信。已在 XC7A35T 上完成 JTAG 临时加载和 LED 验证。目标器件为 `xc7a35tfgg484-2`。
 
@@ -6,7 +6,7 @@
 
 ## 复现
 
-在 MiliCore 根目录用 PowerShell 运行。需要 Python 3 和 C:/Xilinx/Vivado/2021.1。首次使用时脚本会通过 pip 在 build/tools 内安装 Zig 0.13.0，使用其 Clang 和链接器编译裸机固件。build 目录可再生成。
+在 MiliCore 根目录用 PowerShell 运行。需要 Git、Python 3 和 C:/Xilinx/Vivado/2021.1。首次使用时脚本会通过 pip 在 build/tools 内安装 Zig 0.13.0，使用其 Clang 和链接器编译裸机固件。首次编译也会把 [EEMBC CoreMark](https://github.com/eembc/coremark/tree/96a71e474305e2ba177bcc5427a46f5429582bc8) 克隆到 build/coremark 并固定版本。构建需联网一次。CoreMark 使用上游 Apache-2.0 许可，仓库只维护本平台的移植层。
 
 ```powershell
 ./scripts/run.ps1
@@ -28,9 +28,11 @@ Set-Location build
 & C:/Xilinx/Vivado/2021.1/bin/vivado.bat -mode batch -source ../scripts/probe.tcl -log probe.log -nojournal
 ```
 
-## v0.2 固件与外设
+## v0.3 固件与外设
 
-两个核在各自 32 KiB RAM 中执行同一镜像，启动时清空各自 BSS。共享 RAM 为 0x10000000 起的 32 KiB。每核先等待一次定时器中断，再通过机器软件中断交换序号和异或结果。每方向最多一条未确认消息。等待应答超过约一秒会锁存错误。异常入口使用直达 mtvec，支持 mie、mip 的 MSIP 和 MTIP 位，软件中断优先。当前无外部中断控制器、M/A/C 扩展或 RTOS。
+每核实现 RV32I 基础指令、机器模式 CSR 子集和 8 条 M 扩展指令。乘法用 33 位符号扩展和 DSP48E1 完成高低半字选择。除法逐位计算商，处理除零与有符号溢出。中断可取消未提交的长指令，mret 后从该指令重新执行。每核有 64 位 mcycle 和 minstret，可分高低 32 位访问，另有只读 cycle 和 instret 别名。
+
+两个核在各自 32 KiB RAM 中执行同一镜像，启动时清空各自 BSS。共享 RAM 为 0x10000000 起的 32 KiB。每核先等待一次定时器中断，再通过机器软件中断交换序号和异或结果。每方向最多一条未确认消息。等待应答超过约一秒会锁存错误。异常入口使用直达 mtvec，支持 mie、mip 的 MSIP 和 MTIP 位，软件中断优先。测试 CoreMark 期间用共享字 0x10000008 暂停核 1 的应答超时检测。当前无外部中断控制器、A/C 扩展或 RTOS。
 
 | 对齐的 32 位地址 | 用途 |
 |---|---|
@@ -42,7 +44,7 @@ Set-Location build
 | 0x20003008 / 0C | 核 0 的 mtimecmp 低 / 高 32 位 |
 | 0x20003010 / 14 | 核 1 的 mtimecmp 低 / 高 32 位 |
 
-[固件接口](firmware/milicore.h) 提供 ticks、alarm_at、send、irq_init、getch_nowait 和精简 printf（%u、%x、%s、%c、%%）。仅核 0 使用 UART。UART 是单字节缓冲，查询请一次发一个问号。
+[固件接口](firmware/milicore.h) 提供 read_cycle、read_instret（低 32 位）、ticks、alarm_at、send、irq_init、getch_nowait 和精简 printf（%u、%x、%s、%c、%%）。仅核 0 使用 UART。UART 是单字节缓冲，查询请一次发一个问号。
 
 ### USB-UART
 
@@ -54,19 +56,44 @@ Set-Location build
 
 脚本自动选择唯一的 CP210x 串口，也可用 -Port 指定已确认的端口。收到两次递增轮数且 timer=1 才通过。IPC 报告的 ticks 是前 1024 轮的墙钟周期数，包含总线等待和其间的查询处理，除以 50 即微秒。它不是独立 CPU 跑分。
 
+## 单核 CoreMark
+
+串口发送小写 b 运行性能组，v 运行校验组。每组 1200 轮，测试时双核消息暂停，核 1 等待。两组分别用 0/0/0x66 与 0x3415/0x3415/0x66 种子。数据区共 2000 字节，静态分配于核 0 私有 BRAM。Clang 18.1.6，RV32IM，-O2。关闭其他串口程序后，从仓库根目录执行：
+
+```powershell
+./scripts/benchmark.ps1
+```
+
+脚本依次运行两组，检查程序输出、耗时与双核通信恢复。每组需在 32 位计数差回绕前结束（50 MHz 下约 85.9 秒）。上游无浮点模式先将秒数取整，原始输出中的 100 次/秒偏高。下表用 1200 × 50000000 / cycles 换算。CPI 使用两个计数器相邻采样值估算。
+
+| 组别 | cycles | instret | 秒 | 次/秒 | CPI | crcfinal |
+|---|---:|---:|---:|---:|---:|---|
+| 性能 | 638375107 | 445777460 | 12.767502 | 93.989 | 1.432 | 0x988c |
+| 校验 | 637339387 | 444504315 | 12.746788 | 94.141 | 1.434 | 0xdcd0 |
+
+两组均通过内置 CRC 校验。这是本机单核实测，未提交 EEMBC 认证。
+
 ## 本次验证
 
-MA703FA35T 实板通过 CP210x 收到以下启动日志。前 1024 轮用时 2.97064 ms，平均约 145.05 个时钟周期。该数值来自本次固件的往返测试。随后连续两次问号查询收到 round=2860032 和 round=2865664，两次均为 timer=1。
+MA703FA35T 实板通过 CP210x 收到以下启动日志。前 1024 轮用时 2.68454 ms，平均约 131.08 个时钟周期。该数值来自本次固件的往返测试。随后连续两次问号查询收到 round=1629440 和 round=1630464，两次均为 timer=1。
 
 ```text
-MiliCore-S1 v0.2 50MHz
-IPC 1024 PASS ticks=148532
+MiliCore-S1 v0.3 50MHz
+IPC 1024 PASS ticks=134227
 IPC 1000000 PASS
 ```
 
-XSim 核对 4127 次寄存器写回和双核异常测试，注入伪随机总线停顿。测试台以 115200 波特率向 RX 输入问号并独立解码 TX，校验启动行、查询响应和 1024 轮通过信息。此次运行每核各触发一次定时器中断，两个核分别进入 1050、1051 次软件中断。此测试未覆盖全部指令和特权行为。
+XSim 核对 7967 次寄存器写回（含 2560 次 RV32M 运算），验证计数器跨低字进位和双核除法中断恢复，注入伪随机总线停顿。测试台以 115200 波特率向 RX 输入问号并独立解码 TX，校验启动行、查询响应和 1024 轮通过信息。此次运行每核各触发一次定时器中断，两个核各进入 1052 次软件中断。此测试未覆盖全部指令和特权行为。
 
-布局布线后 3357 LUT、1038 FF、24 RAMB36、0 DSP，4506 条可布线网络全部完成。已约束路径 WNS +3.801 ns、WHS +0.076 ns。异步复位、LED 和串口未指定外部 I/O 延迟。
+布局布线后 4385 LUT、1638 FF、24 RAMB36、8 DSP48E1，6626 条可布线网络全部完成。已约束路径 WNS +3.865 ns、WHS +0.071 ns。异步复位、LED 和串口未指定外部 I/O 延迟。
+
+在 build 目录运行以下脚本可对同一布线结果重算时序，不会改变硬件时钟。
+
+```powershell
+& C:/Xilinx/Vivado/2021.1/bin/vivado.bat -mode batch -source ../scripts/sweep.tcl
+```
+
+75 MHz 和 100 MHz 的建立裕量分别为 −2.802 ns 和 −6.135 ns。关键路径从核 0 的私有 RAM 到退休指令计数器最高位。下一步优先拆分计数器进位与 CSR 读改写路径。Vivado 还提示 DSP 内部流水寄存器可进一步利用。当前实板保持 50 MHz。
 
 ## 上板与验证
 

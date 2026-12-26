@@ -33,5 +33,25 @@ for i in range(4096):
               a^b, (signed(a) if alt else a)>>n, a|b, a&b][f]
     emit(field<<20 | rs<<15 | f<<12 | rd<<7 | (0x13 if immediate else 0x33),rd,result)
     reg_last=rd
+# Each pair uses all eight M instructions, including immediately forwarded inputs.
+def load(rd,v):
+    hi=(v+2048)&0xfffff000
+    emit(hi | rd<<7 | 0x37,rd,hi)
+    emit((v&4095)<<20 | rd<<15 | rd<<7 | 0x13,rd,v)
+limits=[0,1,2,0x7fffffff,0x80000000,0x80000001,0xfffffffe,0xffffffff]
+pairs=[(x,y) for x in limits for y in limits]
+pairs.extend((rng.getrandbits(32),rng.getrandbits(32)) for _ in range(256))
+for a,b in pairs:
+    load(1,a)
+    load(2,b)
+    x,y=signed(a),signed(b)
+    q=abs(x)//abs(y) if b else -1
+    if b and (x<0)!=(y<0):
+        q=-q
+    values=[a*b,(x*y)>>32,(x*b)>>32,(a*b)>>32,q,a//b if b else -1,
+            x-q*y,a%b if b else a]
+    for f,val in enumerate(values):
+        emit(1<<25 | 2<<20 | 1<<15 | f<<12 | 3<<7 | 0x33,3,val)
+assert len(words)==7967
 (out/'alu.hex').write_text('\n'.join(words+['0000006f']*(8192-len(words)))+'\n')
 (out/'expected.hex').write_text('\n'.join(trace)+'\n')

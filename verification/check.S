@@ -58,11 +58,66 @@ taken:
   jalr zero,2(zero)
   li t0,8
   bne t0,s1,fail
+  csrw minstret,zero
+  csrr t0,minstret
+  bnez t0,fail
+  csrr t0,instret
+  li t1,2
+  bne t0,t1,fail
+  li t0,-2
+  csrw minstret,t0
+  nop
+  nop
+  csrr t0,minstreth
+  li t1,1
+  bne t0,t1,fail
+  # Fire a timer while DIV is in flight and verify precise restart.
+  la t0,interrupted
+  csrw mtvec,t0
+  li s3,0x20003000
+  csrr t0,mhartid
+  slli t0,t0,3
+  add s4,s3,t0
+  li s5,0
+  li t2,128
+  csrw mie,t2
+  csrsi mstatus,8
+  li a0,-100
+  li a1,7
+  sw zero,12(s4)
+  lw t0,0(s3)
+  addi t0,t0,22
+  sw t0,8(s4)
+restart:
+  div a2,a0,a1
+  addi a2,a2,14
+  bnez a2,fail
+  li t0,1
+  bne s5,t0,fail
+  csrr t0,cycle
+  rem a2,a0,a1
+  csrr t1,mcycle
+  sub t1,t1,t0
+  sltiu t1,t1,32
+  bnez t1,fail
+  addi a2,a2,2
+  bnez a2,fail
   csrr t0,mhartid
   li t1,1
   sll t1,t1,t0
   sw t1,0(s0)
 1: j 1b
+interrupted:
+  csrr t0,mcause
+  li t1,0x80000007
+  bne t0,t1,fail
+  csrr t0,mepc
+  la t1,restart
+  bne t0,t1,fail
+  li t0,-1
+  sw t0,12(s4)
+  addi s5,s5,1
+  mret
 handler:
   csrr t0,mcause
   bne t0,s2,fail

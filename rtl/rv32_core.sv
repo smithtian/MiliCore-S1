@@ -41,6 +41,17 @@ module rv32_core #(parameter integer HART=0)(
  wire writeback=wb && we && rd!=0 && advance && !dtrap && !reset;
  wire [31:0] a=rs1==0 ? 0 : (writeback && rd==rs1 ? value : regs[rs1]);
  wire [31:0] b=rs2==0 ? 0 : (writeback && rd==rs2 ? value : regs[rs2]);
+ // A long operation holds EX but drains the previous WB exactly once.
+ wire is_m=op==7'h33 && insn[31:25]==7'h01;
+ wire md_done;
+ wire [31:0] md_value;
+ wire md_wait=ex && is_m && !md_done && !dtrap && !irq && xpc<32768;
+ rv32_muldiv md(clk,reset || (advance && !md_wait),advance && md_wait,
+                f,a,b,md_done,md_value);
+ logic [63:0] cycles,retired;
+ wire commit=wb && advance && !dtrap;
+ logic wrote_instret;
+ wire [63:0] after_wb=retired+(commit && !wrote_instret);
  wire [31:0] rhs=op[5] ? b : imm;
  wire store=op==7'h23;
  wire [31:0] ea=a+(store ? simm : imm);
@@ -59,6 +70,10 @@ module rv32_core #(parameter integer HART=0)(
     12'h342:old=cause;
     12'h343:old=tval;
     12'h344:old=mip; // both pending bits are controlled by MMIO
+    12'hb00,12'hc00:old=cycles[31:0];
+    12'hb80,12'hc80:old=cycles[63:32];
+    12'hb02,12'hc02:old=after_wb[31:0];
+    12'hb82,12'hc82:old=after_wb[63:32];
     12'hf14:old=HART;
     default:begin old=0; known=0; end
    endcase
@@ -91,7 +106,7 @@ module rv32_core #(parameter integer HART=0)(
       default:illegal=1;
      endcase
     end
-    7'h13,7'h33:begin
+    7'h13,7'h33:if(is_m) y=md_value; else begin
      if(op[5] || f==1 || f==5)
        illegal=insn[31:25]!=0 && !(insn[31:25]==7'h20 && (f==5 || (op[5] && f==0)));
      case(f)
@@ -137,12 +152,30 @@ module rv32_core #(parameter integer HART=0)(
    if(illegal) begin trap=1; why=2; bad=insn; end
    if(xpc>=32768) begin trap=1; why=1; bad=xpc; end
  end
- assign fetch=advance && !reset;
+ assign fetch=advance && !md_wait && !reset;
+ // CSR writes to minstret replace that instruction's own increment.
+ wire csr_write=advance && ex && cw && !trap && !irq && !dtrap;
+ always_ff @(posedge clk) begin
+   if(reset) begin cycles<=0; retired<=0; wrote_instret<=0; end
+   else begin
+     cycles<=cycles+1;
+     if(!wrote_instret) retired<=after_wb;
+     if(advance) wrote_instret<=csr_write && (csr==12'hb02 || csr==12'hb82);
+     if(csr_write) case(csr)
+       12'hb00:cycles<={cycles[63:32],updated};
+       12'hb80:cycles<={updated,cycles[31:0]};
+       12'hb02:retired<={after_wb[63:32],updated};
+       12'hb82:retired<={updated,after_wb[31:0]};
+     endcase
+   end
+ end
  always_ff @(posedge clk) begin
    if(writeback) regs[rd]<=value;
    if(reset) begin
     ex<=0; wb<=0; req<=0; pc<=0; strb<=0;
     epc<=0; cause<=0; tval<=0; tvec<=0; scratch<=0; status<=32'h1800; mie<=0;
+   end else if(advance && md_wait) begin
+    wb<=0; req<=0;
    end else if(advance) begin
     ex<=1; xpc<=pc; pc<=pc+4;
     wb<=ex; wpc<=xpc; we<=wr; rd<=insn[11:7]; result<=y;
@@ -170,5 +203,55 @@ module rv32_core #(parameter integer HART=0)(
      endcase
     end
    end
+ end
+endmodule
+
+// Three registered multiply stages, restoring division with 32 quotient bits.
+// Killing an in-flight operation on interrupt is safe: mepc points at EX.
+module rv32_muldiv(
+ input wire clk,clear,start,input wire [2:0] fn,input wire [31:0] a,b,
+ output wire done,output logic [31:0] value);
+ localparam IDLE=0,MULT=1,PRODUCT=2,DIVIDE=3,SIGN_FIX=4,FINISH=5;
+ logic [2:0] state;
+ logic signed [32:0] ma,mb;
+ (* use_dsp="yes" *) logic signed [65:0] product;
+ logic [31:0] divisor,quotient,rem;
+ logic [4:0] step;
+ logic negate;
+ wire neg_a=!fn[0] && a[31];
+ wire neg_b=!fn[0] && b[31];
+ wire [32:0] trial={rem,quotient[31]}-{1'b0,divisor};
+ wire [31:0] magnitude=fn[1] ? rem : quotient;
+ assign done=state==FINISH;
+ always_ff @(posedge clk) begin
+   product<=ma*mb;
+   if(clear) state<=IDLE;
+   else case(state)
+     IDLE:if(start) begin
+       if(!fn[2]) begin
+         ma<={(fn==1 || fn==2) && a[31],a};
+         mb<={fn==1 && b[31],b};
+         state<=MULT;
+       end else if(b==0) begin
+         value<=fn[1] ? a : 32'hffffffff;
+         state<=FINISH;
+       end else begin
+         quotient<=neg_a ? -a : a;
+         divisor<=neg_b ? -b : b;
+         negate<=fn[1] ? neg_a : (neg_a^neg_b);
+         rem<=0; step<=0; state<=DIVIDE;
+       end
+     end
+     MULT:state<=PRODUCT;
+     PRODUCT:begin value<=fn==0 ? product[31:0] : product[63:32]; state<=FINISH; end
+     DIVIDE:begin
+       rem<=trial[32] ? {rem[30:0],quotient[31]} : trial[31:0];
+       quotient<={quotient[30:0],!trial[32]};
+       step<=step+1;
+       if(step==31) state<=SIGN_FIX;
+     end
+     SIGN_FIX:begin value<=negate ? -magnitude : magnitude; state<=FINISH; end
+     default:state<=IDLE;
+   endcase
  end
 endmodule

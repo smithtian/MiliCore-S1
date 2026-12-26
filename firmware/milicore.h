@@ -11,6 +11,17 @@ typedef unsigned long long u64;
 #define MTIME REG(0x20003000)
 #define MTIMEH REG(0x20003004)
 #define BARRIER() __asm__ volatile ("fence iorw,iorw" ::: "memory")
+static inline u32 read_cycle(void) {
+    u32 x;
+    __asm__ volatile("csrr %0,mcycle":"=r"(x)::"memory");
+    return x;
+}
+static inline u32 read_instret(void) {
+    u32 x;
+    __asm__ volatile("csrr %0,minstret":"=r"(x)::"memory");
+    return x;
+}
+void benchmark(int validation);
 static inline u32 hart_id(void) {
     u32 id;
     __asm__ volatile ("csrr %0,mhartid":"=r"(id));

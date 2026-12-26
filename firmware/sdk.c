@@ -51,13 +51,20 @@ int printf(const char *fmt,...) {
         char c=*fmt++;
         if(c=='%' && *fmt) {
             c=*fmt++;
-            if(c=='u' || c=='x') {
-                u32 v=va_arg(ap,u32);
+            unsigned width=0;
+            if(c=='0' && *fmt=='4') { width=4; ++fmt; c=*fmt++; }
+            int wide=c=='l';
+            if(wide) c=*fmt++;
+            if(c=='u' || c=='x' || c=='d') {
+                u32 v=wide ? (u32)va_arg(ap,unsigned long) :
+                    c=='d' ? (u32)va_arg(ap,int) : va_arg(ap,u32);
+                if(c=='d' && (int)v<0) { putch('-'); ++count; v=-v; }
                 char buf[10]; unsigned k=0;
                 do {
-                    if(c=='u') v=decimal(v,&buf[k++]);
+                    if(c!='x') v=decimal(v,&buf[k++]);
                     else { buf[k++]="0123456789abcdef"[v&15]; v>>=4; }
                 } while(v);
+                while(k<width) buf[k++]='0';
                 while(k) { putch(buf[--k]); ++count; }
                 continue;
             }
