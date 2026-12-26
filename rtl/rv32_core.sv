@@ -4,10 +4,14 @@ module rv32_core #(parameter integer HART=0)(
  input logic clk, reset,
  output logic fetch, output logic [31:0] pc, input logic [31:0] insn,
  output logic req, output logic [31:0] addr, wdata, output logic [3:0] strb,
- input logic ready, fault, input logic [31:0] rdata
+ input logic ready, fault, input logic [31:0] rdata,
+ input logic msip, mtip
 );
  logic [31:0] regs[0:31];
  logic [31:0] epc, cause, tval, tvec, scratch, status, mie;
+ wire [31:0] mip={24'b0,mtip,3'b0,msip,3'b0};
+ wire software_irq=msip && mie[3];
+ wire irq=status[3] && (software_irq || (mtip && mie[7]));
  logic ex, wb, we;
  logic [31:0] xpc, wpc, result;
  logic [4:0] rd;
@@ -54,6 +58,7 @@ module rv32_core #(parameter integer HART=0)(
     12'h341:old=epc;
     12'h342:old=cause;
     12'h343:old=tval;
+    12'h344:old=mip; // both pending bits are controlled by MMIO
     12'hf14:old=HART;
     default:begin old=0; known=0; end
    endcase
@@ -143,18 +148,20 @@ module rv32_core #(parameter integer HART=0)(
     wb<=ex; wpc<=xpc; we<=wr; rd<=insn[11:7]; result<=y;
     req<=ex && mem; addr<=ea; width<=f;
     strb<=store ? mask : 0; wdata<=b<<{ea[1:0],3'b0};
-    if(dtrap || (ex && trap)) begin
+    // Retire WB first. An interrupt cancels EX and resumes at that instruction.
+    if(dtrap || (ex && (irq || trap))) begin
      pc<=tvec; ex<=0; req<=0; wb<=0;
      epc<=dtrap ? wpc : xpc;
-     cause<=dtrap ? (|strb ? 7 : 5) : why;
-     tval<=dtrap ? addr : bad;
+     cause<=dtrap ? (|strb ? 7 : 5) :
+            irq ? (software_irq ? 32'h80000003 : 32'h80000007) : why;
+     tval<=dtrap ? addr : irq ? 0 : bad;
      status[7]<=status[3]; status[3]<=0;
     end else if(ex) begin
      if(jump) begin pc<=target; ex<=0; end
      if(ret) begin status[3]<=status[7]; status[7]<=1; end
      if(cw) case(csr)
       12'h300:status<=32'h1800 | (updated & 32'h88);
-      12'h304:mie<=0; // no interrupt sources in this revision
+      12'h304:mie<=updated & 32'h88;
       12'h305:tvec<=updated & ~3;
       12'h340:scratch<=updated;
       12'h341:epc<=updated & ~3;

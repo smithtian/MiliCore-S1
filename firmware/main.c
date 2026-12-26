@@ -1,43 +1,42 @@
-typedef unsigned u32;
-#define REG(a) (*(volatile u32 *)(a))
-#define SET REG(0x20000000)
-#define CLR REG(0x20000004)
-#define POST REG(0x20002000)
-#define ACK REG(0x20002004)
+#include "milicore.h"
 #define MSG REG(0x10000000)
 #define REPLY REG(0x10000004)
-#define BARRIER() __asm__ volatile ("fence iorw,iorw" ::: "memory")
-#ifndef PERIOD
-#define PERIOD 32768u
-#endif
-static inline void wait_for(u32 mask) {
-    while (!(POST & mask)) {}
-    ACK = mask;
+static void fail(u32 n) {
+    SET=4;
+    if(!hart_id()) printf("FAIL round=%u\r\n",n);
+    for (;;) {}
+}
+static void wait_for_ipi(u32 n) {
+    u32 start=MTIME;
+    while(!incoming) if(MTIME-start>50000000u) fail(n);
+    incoming=0;
     BARRIER();
 }
-static inline void send(u32 mask) {
-    BARRIER();
-    POST = mask;
-}
-// Each hart controls one LED. LED2 latches an error, LED3 marks a million replies.
 int main(unsigned hart) {
-    u32 mask = 1u << hart;
-    for (u32 n = 1;; ++n) {
-        if (hart == 0) {
-            MSG = n;
+    irq_init();
+    alarm_at(ticks()+512);
+    while(!alarms) {}
+    u32 mask=1u<<hart;
+    if(!hart) printf("MiliCore-S1 v0.2 50MHz\r\n");
+    u32 start=MTIME;
+    for(u32 n=1;;++n) {
+        if(!hart) {
+            MSG=n;
             send(2);
-            wait_for(1);
-            if (REPLY != (n ^ 0x5a5aa5a5u)) {
-                SET = 4;
-                for (;;) {}
+            wait_for_ipi(n);
+            if(REPLY!=(n^0x5a5aa5a5u)) fail(n);
+            if(n==1024) printf("IPC %u PASS ticks=%u\r\n",n,MTIME-start);
+            if(n==1000000) { SET=8; printf("IPC %u PASS\r\n",n); }
+            if(!(n&255)) {
+                int c=getch_nowait();
+                if(c=='?') printf("round=%u timer=%u\r\n",n,alarms);
             }
-            if (n == 1000000) SET = 8;
         } else {
-            wait_for(2);
-            REPLY = MSG ^ 0x5a5aa5a5u;
+            wait_for_ipi(n);
+            REPLY=MSG^0x5a5aa5a5u;
             send(1);
         }
-        if (n & (PERIOD << hart)) SET = mask;
-        else CLR = mask;
+        if(n & (4096u<<hart)) SET=mask;
+        else CLR=mask;
     }
 }

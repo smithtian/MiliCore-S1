@@ -4,6 +4,6 @@ SECTIONS {
  .text : { KEEP(*(.init)) *(.text*) }
  .rodata : { *(.rodata*) }
  .data : { *(.data*) *(.sdata*) }
- .bss : { *(.bss*) *(.sbss*) }
+ .bss : { . = ALIGN(4); __bss_start = .; *(.bss*) *(.sbss*) . = ALIGN(4); __bss_end = .; }
  ASSERT(. < 0x7000, "reserve 4K stack")
 }
