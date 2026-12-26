@@ -1,0 +1,17 @@
+set root [file normalize [file join [file dirname [info script]] ..]]
+set dir [file join $root vivado]
+set project [file join $dir MiliCore.xpr]
+if {![file exists $project]} {
+    create_project MiliCore $dir -part xc7a35tfgg484-2
+    add_files -norecurse [glob $root/rtl/*.sv]
+    add_files -norecurse $root/build/demo.hex
+    set_property file_type {Memory Initialization Files} [get_files demo.hex]
+    add_files -fileset constrs_1 -norecurse $root/scripts/board.xdc
+    set_property top board [get_filesets sources_1]
+    update_compile_order -fileset sources_1
+    close_project
+}
+open_project $project
+puts "CHECK [get_property PART [current_project]] [get_property TOP [get_filesets sources_1]]"
+foreach f [get_files] {puts "SOURCE $f [get_property FILE_TYPE $f]"}
+close_project

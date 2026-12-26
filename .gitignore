@@ -1,0 +1,12 @@
+/build/
+/vivado/
+.Xil/
+xsim.dir/
+*.log
+*.jou
+*.str
+*.wdb
+*.dcp
+*.bit
+*.ltx
+__pycache__/
