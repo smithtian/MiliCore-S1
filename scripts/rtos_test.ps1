@@ -35,9 +35,12 @@ try {
   Test-RtosProgress $Samples
   if ($Watchdog) {
     $uart.Write('w')
+    if ($uart.ReadLine().Trim() -ne 'MC08 READY' -or $uart.ReadLine().Trim() -ne 'MC08 OK') {
+      throw 'Bootloader restart failed'
+    }
     $boot=$uart.ReadLine().Trim()
     $ok=$uart.ReadLine().Trim()
-    if ($boot -ne 'MiliCore-S1 v0.7 FreeRTOS V11.1.0 WDT=1' -or
+    if ($boot -ne 'MiliCore-S1 v0.8 FreeRTOS V11.1.0 WDT=1' -or
         $ok -ne 'PASS FreeRTOS AMP=4 preempt=4 queue=OK') {throw "Reset failed: $boot / $ok"}
     $boot
     $ok

@@ -19,6 +19,8 @@ try {
   } else {
     python scripts/rtos.py
     if ($LASTEXITCODE) {throw 'RTOS build failed'}
+    python scripts/boot.py
+    if ($LASTEXITCODE) {throw 'Bootloader build failed'}
     & ./scripts/rtos_sim.ps1
   }
   if ($Implement) {

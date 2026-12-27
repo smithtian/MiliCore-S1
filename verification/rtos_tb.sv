@@ -5,7 +5,18 @@ module rtos_tb;
  wire [3:0] leds;
  wire [31:0] oe;
  wire tx;
- soc dut(clk,reset,1'b0,leds,1'b1,tx,32'hffffffff,,oe);
+ logic rx=1;
+ // Skip the human boot window through the normal 115200 baud console.
+ logic [9:0] go={1'b1,8'h47,1'b0};
+ initial begin
+   wait(!reset);
+   repeat(1000) @(negedge clk);
+   for(integer k=0;k<10;k++) begin
+     rx=go[k];
+     repeat(651) @(negedge clk);
+   end
+ end
+ soc dut(clk,reset,1'b0,leds,rx,tx,32'hffffffff,,oe);
  integer ticks[0:3],yields[0:3];
  for(genvar h=0;h<4;h++) begin: check
    always @(posedge clk) begin
@@ -23,7 +34,7 @@ module rtos_tb;
  initial begin
    repeat(5) @(negedge clk);
    reset=0;
-   repeat(2400000) begin
+   repeat(4600000) begin
      @(negedge clk);
      if(dut.accept && dut.address==32'h20001000 && |dut.mask) $write("%c",dut.data[7:0]);
      if(leds[2] || oe!==0) $fatal(1,"error or FEP drive");

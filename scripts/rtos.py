@@ -23,10 +23,7 @@ sp.run([zig,'cc','-target','riscv32-freestanding-none','-mcpu=baseline_rv32+m+a-
         f'-I{kernel}/include',f'-I{port}',f'-I{ext}',
         'firmware/start.S','-DRESTORE_DATA','firmware/sdk.c','firmware/rtos/string.c',
         'firmware/rtos/app.c',kernel/'tasks.c',kernel/'queue.c',kernel/'list.c',
-        port/'port.c',port/'portASM.S','-o','build/demo.elf'],check=True)
-sp.run([zig,'objcopy','-O','binary','build/demo.elf','build/demo.bin'],check=True)
-data = Path('build/demo.bin').read_bytes()
-assert 0 < len(data) <= 32768
-print('FreeRTOS V11.1.0',len(data),'bytes per hart')
-data = data.ljust(32768,b'\0')
-Path('build/demo.hex').write_text(''.join(data[i:i+4][::-1].hex()+'\n' for i in range(0,len(data),4)))
+        port/'port.c',port/'portASM.S','-o','build/app.elf'],check=True)
+sp.run([zig,'objcopy','-O','binary','build/app.elf','build/app.bin'],check=True)
+from images import write_package
+write_package('app')

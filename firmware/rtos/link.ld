@@ -1,6 +1,6 @@
 ENTRY(_start)
 SECTIONS {
- . = 0;
+ . = 0x1000;
  .text : { KEEP(*(.init)) *(.text*) }
  .rodata : { *(.rodata*) *(.srodata*) . = ALIGN(16); }
  /* Preserve data initializers in BRAM across KEY1 and watchdog resets. */

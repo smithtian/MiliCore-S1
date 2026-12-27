@@ -86,7 +86,7 @@ static void consumer(void *arg) {
         if(n%25==0) { if(n%50) SET=1; else CLR=1; }
         if(n%50==0) { if(n%100) SET=2; else CLR=2; }
         int ch=getch_nowait();
-        if(ch=='w') {
+        if(ch=='w' || ch=='!') {
             IO_WDT_SET(CLOCK_HZ/100);
             for(;;) {}
         }
@@ -108,7 +108,7 @@ int main(unsigned h) {
         configASSERT(jobs);
         create(1,producer,"producer");
         create(2,consumer,"consumer");
-        printf("MiliCore-S1 v0.7 FreeRTOS " tskKERNEL_VERSION_NUMBER " WDT=%u\r\n",IO_WDT_CAUSE);
+        printf("MiliCore-S1 v0.8 FreeRTOS " tskKERNEL_VERSION_NUMBER " WDT=%u\r\n",IO_WDT_CAUSE);
     } else create(1,worker,"worker");
     vTaskStartScheduler();
     panic(__LINE__);

@@ -1,0 +1,23 @@
+"""MC08 packages and the one-time FPGA initialization image."""
+from pathlib import Path
+import struct
+import zlib
+
+def package(data):
+    if not (4 <= len(data) <= 0x6000 and len(data)%4==0 and data[:4]==struct.pack('<I',0x8137)):
+        raise ValueError('Expected aligned MiliCore app at 0x1000, maximum 24 KiB')
+    return struct.pack('<4sII',b'MC08',len(data),zlib.crc32(data))+data
+
+def write_package(name):
+    data=Path(f'build/{name}.bin').read_bytes()
+    Path(f'build/{name}.mci').write_bytes(package(data))
+    print(f'build/{name}.mci: {len(data)} bytes, CRC32={zlib.crc32(data):08x}')
+
+def combine():
+    boot=Path('build/boot.bin').read_bytes()
+    assert 0<len(boot)<=0xc00
+    app=Path('build/app.bin').read_bytes()
+    image=boot.ljust(0xff8,b'\0')+package(app)[4:]
+    data=image.ljust(32768,b'\0')
+    Path('build/demo.hex').write_text(''.join(data[i:i+4][::-1].hex()+'\n' for i in range(0,len(data),4)))
+    print(f'Bootloader {len(boot)} bytes + default application -> build/demo.hex')
