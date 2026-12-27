@@ -77,7 +77,11 @@ static void coordinator(void *arg) {
     }
 }
 int main(void) {
+#ifdef DDR_EXEC
+    printf("MiliCore-S1 v1.2 DDR FreeRTOS " tskKERNEL_VERSION_NUMBER " SMP WDT=%u\r\n",IO_WDT_CAUSE);
+#else
     printf("MiliCore-S1 v1.1 FreeRTOS " tskKERNEL_VERSION_NUMBER " SMP WDT=%u\r\n",IO_WDT_CAUSE);
+#endif
     IO_WDT_SET(3*CLOCK_HZ);
     configASSERT(DDR_STATUS==1);
     replies=xQueueCreate(N,sizeof(Reply));

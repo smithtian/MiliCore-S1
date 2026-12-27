@@ -11,22 +11,7 @@
 #define RESULT(h) REG(0x10007010u+4*(h))
 enum { VERIFY=1, INSTALL, RUN };
 
-static void say(const char *s) {
-    while(*s) putch(*s++);
-    putch('\r'); putch('\n');
-}
-static u32 step(u32 c,u32 v) {
-    c^=v;
-    for(int k=0;k<32;k++) c=(c>>1)^(0xedb88320u & (0u-(c&1)));
-    return c;
-}
-static u32 crc32(volatile u32 *p,u32 bytes) {
-    u32 c=~0u;
-    for(u32 i=0;i<bytes/4;i++) {
-        c=step(c,p[i]);
-    }
-    return ~c;
-}
+#include "transport.h"
 static int valid(u32 n) { return n>=4 && n<=0x6000 && !(n&3); }
 #include "flash.h"
 static int local(u32 mode) {
@@ -68,22 +53,6 @@ static int all(u32 mode) {
     BARRIER();
     for(u32 h=1;h<=3;h++) ok &= RESULT(h);
     return ok;
-}
-static int receive(volatile u32 *dest,u32 n) {
-    for(u32 i=0;i<n/4;i++) {
-        u32 word=0;
-        for(u32 k=0;k<32;k+=8) {
-            u32 start=read_cycle();
-            int ch;
-            do {
-                ch=getch_nowait();
-                if(ch==-2 || read_cycle()-start>CLOCK_HZ) return 0;
-            } while(ch<0);
-            word|=(u32)ch<<k;
-        }
-        dest[i]=word;
-    }
-    return 1;
 }
 static int download(int save) {
     u32 header[3];

@@ -39,7 +39,29 @@ module rv32_core #(parameter integer HART=0)(
     default: value=rdata;
    endcase
  end
- wire advance=!req || ready;
+ // Per-hart 8 KiB direct-mapped I-cache. The same blocking WB port
+ // refills eight words. No speculative bus transactions on a wrong path.
+ (* ram_style="block" *) logic [31:0] ic_data[0:2047];
+ (* ram_style="distributed" *) logic [15:0] ic_tags[0:255];
+ logic [31:0] ic_word;
+ logic [15:0] ic_tag;
+ logic [8:0] scrub;
+ logic filling,miss;
+ wire external_pc=xpc[31:28]==4;
+ wire external_ip=ip[31:28]==4;
+ wire flush=scrub[8];
+ wire advance=!flush && (!req || ready);
+ wire refill=filling && ready && !fault && !reset;
+ always @(posedge clk) begin
+   if(fetch) begin
+     ic_word<=ic_data[pc[12:2]];
+     ic_tag<=ic_tags[pc[12:5]];
+   end
+   if(refill) ic_data[addr[12:2]]<=rdata;
+   // The first beat invalidates the victim even if a later beat fails.
+   if(flush) ic_tags[scrub[7:0]]<=0;
+   else if(refill) ic_tags[addr[12:5]]<={&addr[4:2],addr[27:13]};
+ end
  wire dtrap=req && ready && fault;
  wire writeback=wb && we && rd!=0 && advance && !dtrap && !reset;
  wire [31:0] a=rs1==0 ? 0 : (writeback && rd==rs1 ? value : regs[rs1]);
@@ -48,14 +70,14 @@ module rv32_core #(parameter integer HART=0)(
  wire is_m=op==7'h33 && insn[31:25]==7'h01;
  wire md_done;
  wire [31:0] md_value;
- wire md_wait=ex && is_m && !md_done && !dtrap && !irq && xpc<32768;
+ wire md_wait=ex && is_m && !md_done && !dtrap && !irq && (xpc<32768 || external_pc) && !miss;
  rv32_muldiv md(clk,reset || (advance && !md_wait),advance && md_wait,
                 f,a,b,md_done,md_value);
  logic [63:0] cycles,retired;
  wire commit=wb && advance && !dtrap;
  logic wrote_instret;
  // Drain the preceding WB before reading a counter. No adder-to-CSR bypass.
- wire counter_wait=wb && ex && op==7'h73 && insn[31] && !dtrap && !irq;
+ wire counter_wait=wb && ex && !miss && op==7'h73 && insn[31] && !dtrap && !irq;
  wire hold_ex=md_wait || counter_wait;
  wire incr=commit && !wrote_instret;
  wire [31:0] rhs=op[5] ? b : imm;
@@ -151,7 +173,7 @@ module rv32_core #(parameter integer HART=0)(
      endcase
      why=store ? 6 : 4; bad=ea;
     end
-    7'h0f:begin wr=0; illegal=f!=0; end // FENCE: all stores already completed
+    7'h0f:begin wr=0; illegal=f>1; end // FENCE and local FENCE.I
     7'h73:begin
      if(f==0) begin
       wr=0;
@@ -170,11 +192,11 @@ module rv32_core #(parameter integer HART=0)(
    endcase
    if(jump && target[1]) begin trap=1; why=0; bad=target; end
    if(illegal) begin trap=1; why=2; bad=insn; end
-   if(xpc>=32768) begin trap=1; why=1; bad=xpc; end
+   if(xpc>=32768 && !external_pc) begin trap=1; why=1; bad=xpc; end
  end
- assign fetch=advance && !hold_ex && !reset;
+ assign fetch=!filling && advance && !hold_ex && !reset;
  // CSR writes to minstret replace that instruction's own increment.
- wire csr_write=fetch && ex && cw && !trap && !irq && !dtrap;
+ wire csr_write=fetch && ex && !miss && cw && !trap && !irq && !dtrap;
  always_ff @(posedge clk) begin
    if(reset) begin cycles<=0; retired<=0; wrote_instret<=0; end
    else begin
@@ -194,26 +216,41 @@ module rv32_core #(parameter integer HART=0)(
  always_ff @(posedge clk) begin
    if(writeback) regs[rd]<=value;
    if(reset) begin
+    scrub<=9'h100; filling<=0; miss<=0;
     ex<=0; wb<=0; req<=0; pc<=0; strb<=0; prefetched<=0; atomic_op<=0;
     epc<=0; cause<=0; tval<=0; tvec<=0; scratch<=0; status<=32'h1800; mie<=0;
+   end else if(flush) begin
+    scrub<=scrub+1;
+   end else if(refill) begin
+    addr[4:2]<=addr[4:2]+1;
+    if(&addr[4:2]) begin filling<=0; req<=0; end
    end else if(advance && hold_ex) begin
     wb<=0; req<=0;
    end else if(advance) begin
     prefetched<=1; ip<=pc; pc<=pc+4;
-    insn<=imem; ex<=prefetched; xpc<=ip;
+    miss<=external_ip && ic_tag!={1'b1,ip[27:13]};
+    insn<=external_ip ? ic_word : imem; ex<=prefetched; xpc<=ip;
     wb<=ex; wpc<=xpc; we<=wr; rd<=insn[11:7]; result<=y;
     req<=ex && mem; addr<=ea; width<=f;
     atomic_op<={atom,insn[31:27]};
     strb<=(store || atom) ? mask : 0; wdata<=b<<{ea[1:0],3'b0};
     // Retire WB first. An interrupt cancels EX and resumes at that instruction.
-    if(dtrap || (ex && (irq || trap))) begin
+    if(ex && miss && !irq && !dtrap) begin
+     // Replay from the exact PC after publication of a complete line.
+     pc<=xpc; ex<=0; prefetched<=0; wb<=0;
+     req<=1; filling<=1; addr<={xpc[31:5],5'b0}; strb<=0; atomic_op<=0;
+    end else if(dtrap || (ex && (irq || trap))) begin
+     filling<=0;
      pc<=tvec; ex<=0; prefetched<=0; req<=0; wb<=0;
      epc<=dtrap ? wpc : xpc;
-     cause<=dtrap ? (|strb ? 7 : 5) :
+     cause<=dtrap ? (filling ? 1 : (|strb ? 7 : 5)) :
             irq ? (external_irq ? 32'h8000000b : software_irq ? 32'h80000003 : 32'h80000007) : why;
-     tval<=dtrap ? addr : irq ? 0 : bad;
+     tval<=dtrap ? (filling ? wpc : addr) : irq ? 0 : bad;
      status[7]<=status[3]; status[3]<=0;
     end else if(ex) begin
+     if(op==7'h0f && f==1) begin
+       scrub<=9'h100; pc<=xpc+4; ex<=0; prefetched<=0;
+     end
      if(jump) begin pc<=target; ex<=0; prefetched<=0; end
      if(ret) begin status[3]<=status[7]; status[7]<=1; end
      if(cw) case(csr)

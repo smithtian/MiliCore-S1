@@ -8,9 +8,14 @@ def package(data):
         raise ValueError('Expected aligned MiliCore app at 0x1000, maximum 24 KiB')
     return struct.pack('<4sII',b'MC08',len(data),zlib.crc32(data))+data
 
-def write_package(name):
+def ddr_package(data):
+    if not (4 <= len(data) <= 0xfff00 and len(data)%4==0):
+        raise ValueError('Expected 4-byte aligned DDR image, maximum 1 MiB minus 256 bytes')
+    return struct.pack('<4sII',b'MC12',len(data),zlib.crc32(data))+data
+
+def write_package(name,ddr=False):
     data=Path(f'build/{name}.bin').read_bytes()
-    Path(f'build/{name}.mci').write_bytes(package(data))
+    Path(f'build/{name}.mci').write_bytes(ddr_package(data) if ddr else package(data))
     print(f'build/{name}.mci: {len(data)} bytes, CRC32={zlib.crc32(data):08x}')
 
 def combine(name='app',output='build/demo.hex'):

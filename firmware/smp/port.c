@@ -40,6 +40,22 @@ StackType_t *pxPortInitialiseStack(StackType_t *top,TaskFunction_t fn,void *arg)
     frame[10]=(u32)arg;
     return frame;
 }
+#ifdef DDR_EXEC
+static volatile u32 executed[4];
+static void checkCode(void) {
+    u32 pc;
+#ifdef DDR_PROBE
+    extern u32 sweep(u32);
+    pc=sweep(hart_id());
+    configASSERT(pc>=DDR_BASE+65536);
+#else
+    __asm__ volatile("auipc %0,0":"=r"(pc));
+#endif
+    configASSERT(pc>=DDR_BASE && pc<DDR_BASE+0xfff00);
+    executed[hart_id()]=pc;
+    BARRIER();
+}
+#endif
 static void prepare(u32 mask) {
     __asm__ volatile("csrw mtvec,%0\ncsrw mie,%1" :: "r"(trapEntry),"r"(mask):"memory");
 }
@@ -48,6 +64,9 @@ void secondary(u32 h) {
     while(!(POST&bit)) {}
     BARRIER();
     prepare(8);
+#ifdef DDR_EXEC
+    checkCode();
+#endif
     ACK=bit;
     while(!go) {}
     BARRIER();
@@ -56,7 +75,14 @@ void secondary(u32 h) {
 BaseType_t xPortStartScheduler(void) {
     prepare(0x88);
     send(14);
+#ifdef DDR_EXEC
+    checkCode();
+#endif
     while(POST&14) {}
+#ifdef DDR_EXEC
+    BARRIER();
+    printf("DDR EXEC pc=%x,%x,%x,%x\r\n",executed[0],executed[1],executed[2],executed[3]);
+#endif
     deadline=ticks()+CLOCK_HZ/configTICK_RATE_HZ;
     alarm_at(deadline);
     BARRIER();

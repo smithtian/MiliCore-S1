@@ -1,4 +1,4 @@
-"""Build the AMP image or a standalone --smp MC08 package."""
+"""Build AMP, --smp (MC08) or --ddr SMP (MC12)."""
 import argparse
 from pathlib import Path
 import subprocess as sp
@@ -6,7 +6,11 @@ import os
 
 parser=argparse.ArgumentParser()
 parser.add_argument("--smp",action="store_true")
-smp=parser.parse_args().smp
+parser.add_argument("--ddr",action="store_true",help="Link SMP at 0x40000000 and package MC12")
+parser.add_argument("--probe",action="store_true",help="Include 64 KiB instruction sweep in DDR image")
+args=parser.parse_args()
+if args.probe and not args.ddr: parser.error('--probe needs --ddr')
+smp=args.smp or args.ddr
 
 root = Path(__file__).resolve().parents[1]
 os.chdir(root)
@@ -21,7 +25,7 @@ sp.run(['git','diff','--exit-code','HEAD'],cwd=kernel,check=True)
 port = kernel/'portable/GCC/RISC-V'
 ext = port/'chip_specific_extensions/RISCV_MTIME_CLINT_no_extensions'
 zig = Path('build/tools/ziglang/zig.exe')
-name='smp' if smp else 'app'
+name='ddr_probe' if args.probe else 'ddr_app' if args.ddr else 'smp' if smp else 'app'
 sources=([
     '-Wl,-T,firmware/smp/link.ld','-Ifirmware/smp',
     'firmware/smp/context.S','firmware/smp/port.c','firmware/smp/app.c',
@@ -30,6 +34,11 @@ sources=([
     '-Wl,-T,firmware/rtos/link.ld',f'-I{port}',f'-I{ext}',
     'firmware/start.S','-DRESTORE_DATA','firmware/rtos/app.c',port/'port.c',port/'portASM.S'
 ])
+if args.ddr:
+    sources[0]='-Wl,-T,firmware/smp/ddr.ld'
+    sources.append('-DDDR_EXEC')
+    if args.probe:
+        sources.extend(['-DDDR_PROBE','verification/sweep.S'])
 sp.run([zig,'cc','-target','riscv32-freestanding-none','-mcpu=baseline_rv32+m+a-c',
         '-Oz','-nostdlib','-ffreestanding','-fno-stack-protector','-fno-builtin',
         '-ffunction-sections','-fdata-sections','-Wl,--gc-sections',
@@ -39,4 +48,4 @@ sp.run([zig,'cc','-target','riscv32-freestanding-none','-mcpu=baseline_rv32+m+a-
         '-o',f'build/{name}.elf'],check=True)
 sp.run([zig,'objcopy','-O','binary',f'build/{name}.elf',f'build/{name}.bin'],check=True)
 from images import write_package
-write_package(name)
+write_package(name,args.ddr)

@@ -23,6 +23,10 @@ try {
     if ($LASTEXITCODE) {throw 'Bootloader build failed'}
     & ./scripts/rtos_sim.ps1
     & ./scripts/smp_sim.ps1
+    python scripts/boot.py --stage2
+    if ($LASTEXITCODE) {throw 'MC12 loader build failed'}
+    python scripts/rtos.py --ddr
+    if ($LASTEXITCODE) {throw 'DDR application build failed'}
   }
   if ($Implement) {
     Set-Location build

@@ -15,7 +15,7 @@ python scripts/upload.py --port COM4 --image build/smp.mci --ram --monitor
 python scripts/smp_test.py --port COM4 --samples 60
 ~~~
 
-确认后用 python scripts/upload.py --port COM4 将当前 SMP 源码编译并保存到非活动槽。加 --ram 只在 RAM 运行。保存后可用 python scripts/smp_test.py --port COM4 --restart 验证看门狗重启和 Flash 自动加载。若要回退，使用 python scripts/upload.py --port COM4 --amp 重新保存 v1.0，应用失去响应时加 --manual 并按提示操作 KEY1。引导器选择 CRC 有效的最新槽，不会因应用运行异常自动切换槽。原有 scripts/ddr_test.py 会覆盖所有 DDR 内容并临时运行 AMP 示例，重启恢复已保存的应用。
+确认后用 python scripts/upload.py --port COM4 --bram 将当前 SMP 源码编译并保存到非活动槽。加 --ram 只在 RAM 运行。保存后可用 python scripts/smp_test.py --port COM4 --restart 验证看门狗重启和 Flash 自动加载。若要回退，使用 python scripts/upload.py --port COM4 --amp 重新保存 v1.0，应用失去响应时加 --manual 并按提示操作 KEY1。引导器选择 CRC 有效的最新槽，不会因应用运行异常自动切换槽。原有 scripts/ddr_test.py 会覆盖所有 DDR 内容并临时运行 AMP 示例，重启恢复已保存的应用。
 
 ## 如何判断只有一个内核
 

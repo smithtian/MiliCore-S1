@@ -1,11 +1,11 @@
-"""Compile and download an MC08 application without Vivado."""
+"""Compile and download an MC08 (BRAM) or MC12 (DDR) application without Vivado."""
 import argparse
 from pathlib import Path
 import subprocess
 import sys
 import time
 
-from images import package
+from images import package, ddr_package
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -24,9 +24,9 @@ def expect(port,reply,timeout=3):
         if raw.endswith(reply):
             print(reply.decode(),flush=True)
             return
-        if raw.startswith(b'MC08 ERR'):
+        if raw.startswith((b'MC08 ERR',b'MC12 ERR')):
             raise RuntimeError(raw.decode(errors='replace'))
-    raise TimeoutError('No '+reply.decode()+' reply. Check the v0.9 bitstream and COM port; retry with --manual and press KEY1.')
+    raise TimeoutError('No '+reply.decode()+' reply. Check the bootloader version and COM port; retry with --manual and press KEY1.')
 
 def enter(port,manual):
     port.reset_input_buffer()
@@ -48,11 +48,28 @@ def upload(port,image,persist=False):
     expect(port,b'MC08 OK',6)
     print('Verified on all four harts. '+('Saved to Flash.' if persist else 'Temporary BRAM boot.'),flush=True)
 
+def upload_ddr(port,image,persist):
+    expect(port,b'MC12 READY',10)
+    port.write(b'P' if persist else b'U')
+    expect(port,b'MC12 HEADER')
+    port.write(image[:12])
+    expect(port,b'MC12 DATA')
+    print(f'Transferring {len(image)-12} bytes to DDR...',flush=True)
+    if port.write(image[12:])!=len(image)-12:
+        raise IOError('Short serial write')
+    if persist:
+        expect(port,b'MC12 SAVED',180)
+    expect(port,b'MC12 OK',15)
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port',required=True,help='J3, e.g. COM4')
     group=parser.add_mutually_exclusive_group()
     group.add_argument('--image',type=Path,help='Use an existing .mci file instead of compiling FreeRTOS')
+    group.add_argument('--stage2',action='store_true',help='Install the MC12 loader in a legacy slot; requires v1.2 hardware')
+    group.add_argument('--ddr',action='store_true',help='Build SMP for DDR (default); requires the installed MC12 loader')
+    group.add_argument('--bram',action='store_true',help='Build v1.1 SMP in a legacy slot (replaces the active loader on next boot)')
+    parser.add_argument('--bootstrap',action='store_true',help='Temporarily load stage 2 first (DDR RAM trials only)')
     group.add_argument('--amp',action='store_true',help='Build the legacy v1.0 AMP application instead of SMP')
     group.add_argument('--hello',action='store_true',help='Build the standalone UART example')
     parser.add_argument('--manual',action='store_true',help='Wait for KEY1 instead of sending !')
@@ -65,18 +82,32 @@ def main():
         sys.exit('Install pyserial: python -m pip install pyserial==3.5')
     path=args.image
     if path is None:
-        cmd=['scripts/boot.py','--hello'] if args.hello else ['scripts/rtos.py']
-        if not args.hello and not args.amp:
-            cmd.append('--smp')
+        if args.hello or args.stage2:
+            name='hello' if args.hello else 'stage2'
+            cmd=['scripts/boot.py','--'+name]
+        else:
+            name='app' if args.amp else 'smp' if args.bram else 'ddr_app'
+            cmd=['scripts/rtos.py']+([] if args.amp else ['--smp' if args.bram else '--ddr'])
         subprocess.run([sys.executable,*cmd],cwd=ROOT,check=True)
-        path=ROOT/'build'/('hello.mci' if args.hello else 'app.mci' if args.amp else 'smp.mci')
+        path=ROOT/'build'/(name+'.mci')
     image=path.read_bytes()
-    if package(image[12:])!=image:
-        raise ValueError('Invalid MC08 header, length or CRC32')
+    ddr=image[:4]==b'MC12'
+    if (ddr_package if ddr else package)(image[12:])!=image:
+        raise ValueError('Invalid application header, length or CRC32')
+    if args.bootstrap:
+        if not (ddr and args.ram):
+            parser.error('--bootstrap requires --ram and an MC12 application')
+        subprocess.run([sys.executable,'scripts/boot.py','--stage2'],cwd=ROOT,check=True)
+        loader=(ROOT/'build/stage2.mci').read_bytes()
     print(f'{path.name} -> {args.port} at 115200 8N1',flush=True)
-    with serial.Serial(args.port,115200,timeout=0.1,write_timeout=5) as port:
+    with serial.Serial(args.port,115200,timeout=0.1,write_timeout=5+len(image)/10000) as port:
         enter(port,args.manual)
-        upload(port,image,not args.ram)
+        if args.bootstrap:
+            upload(port,loader)
+        if ddr:
+            upload_ddr(port,image,not args.ram)
+        else:
+            upload(port,image,not args.ram)
         if args.monitor:
             while True:
                 sys.stdout.buffer.write(port.read(port.in_waiting or 1))

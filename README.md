@@ -1,18 +1,20 @@
-# MiliCore-S1 v1.1 · 四核 FreeRTOS SMP 与 256 MiB DDR3L
+# MiliCore-S1 v1.2 · DDR3 程序执行与四核 FreeRTOS SMP
 
-米联客 MA703FA35T（xc7a35tfgg484-2），四核自研 RV32IMA，75 MHz。v1.1 串口下载默认运行一个 FreeRTOS V11.1.0 SMP 内核。四核共用任务列表、队列、互斥锁和 1 kHz 系统时钟。应用使用 DDR3 任务栈及 512 KiB 堆，沿用 v1.0 FPGA 配置。
+米联客 MA703FA35T（xc7a35tfgg484-2），四核自研 RV32IMA，75 MHz。默认应用从 0x40000000 执行，四核各有 8 KiB 指令缓存，共用一个 FreeRTOS V11.1.0 SMP 内核、1 kHz 时钟和 512 KiB 堆。串口下载上限为 1,048,320 字节。
 
-[快速上手和验证](smp-v1.1.md) · [SMP 示例](firmware/smp/app.c) · [内核配置](firmware/smp/FreeRTOSConfig.h) · [CPU](rtl/rv32_core.sv) · [SoC](rtl/soc.sv) · [外设与引脚](peripherals-v0.6.md) · [裸机与 CoreMark](bare-metal-v0.6.md)
+**首次升级需先安装 v1.2 FPGA 配置和二级引导器。** 请阅读 [DDR3 启动和升级指南](ddr-boot-v1.2.md)。安装完成后普通应用更新只需串口。旧版硬件无法从 DDR3 取指。
+
+[SMP 调度机制](smp-v1.1.md) · [SMP 示例](firmware/smp/app.c) · [内核配置](firmware/smp/FreeRTOSConfig.h) · [CPU](rtl/rv32_core.sv) · [SoC](rtl/soc.sv) · [外设与引脚](peripherals-v0.6.md) · [裸机与 CoreMark](bare-metal-v0.6.md)
 
 ## DDR3 外部内存
 
 四核可以读写 0x40000000～0x4FFFFFFF 的 256 MiB 共享数据内存。v1.0 AMP 示例用 1 MiB 记录每批任务的输入和三核计算结果。发送单字符 d，返回 DDR status=1 active=1 和当前批次说明已校准且应用正在访问 DDR。详细用法见 [DDR3 开发指南](ddr-v1.0.md)、[C 接口](firmware/ddr.h) 和 [AXI 桥](rtl/ddr_bridge.sv)。
 
-v0.9 板卡升级请先更新 FPGA 启动配置，再下载新应用。旧版硬件没有 DDR 寄存器，无法直接运行新版应用。升级 FPGA 后若先看到旧应用，这是引导器优先加载已保存的 A/B 槽。串口命令和 MC08 / MC09 协议标志保持兼容。CPU 仍从 BRAM 取指，外部内存用于大数组、缓冲区和核间数据交换。
+v0.9 板卡升级请先更新 FPGA 启动配置，再下载新应用。旧版硬件没有 DDR 寄存器，无法直接运行新版应用。升级 FPGA 后若先看到旧应用，这是引导器优先加载已保存的 A/B 槽。串口命令和 MC08 / MC09 协议标志保持兼容。MC08 仍从 BRAM 取指。MC12 预留最低 1 MiB DDR 给程序，应用的 .ddr 区改从 0x40100000 开始。
 
 ## 通过串口更新应用
 
-已安装 v1.0 启动配置的板子，直接关闭串口终端，在仓库根目录运行下方命令。**默认写入 Flash 并立即运行**，下次上电自动加载最新的有效应用。只临时试跑请加 --ram。新板请先阅读 [首次安装与回退](flash-v0.9.md)，仅通过 JTAG 加载 board.bit 无法让 FPGA 在断电后恢复配置。
+已安装 v1.2 启动配置和二级引导器的板子，直接关闭串口终端，在仓库根目录运行下方命令。**默认写入 Flash 并立即运行**，下次上电自动加载最新的有效应用。只临时试跑请加 --ram。新板请先阅读 [首次安装与回退](flash-v0.9.md)，仅通过 JTAG 加载 board.bit 无法让 FPGA 在断电后恢复配置。
 
 ~~~powershell
 # 修改 firmware/smp/app.c 后编译、下载、运行，并显示串口输出
@@ -25,17 +27,17 @@ python scripts/upload.py --port COM4 --monitor
 # 临时运行 Hello，保留原有 Flash 应用
 python scripts/upload.py --port COM4 --hello --ram --monitor
 # 保存已有的 FreeRTOS 包并运行
-python scripts/upload.py --port COM4 --image build/smp.mci
+python scripts/upload.py --port COM4 --image build/ddr_app.mci
 # 应用失去响应时，等出现 Press KEY1 提示后按一下 KEY1
 python scripts/upload.py --port COM4 --manual
 ~~~
 
 [下载工具](scripts/upload.py) 使用 Python 3 和 pyserial 3.5。下载已有包只需 python -m pip install pyserial==3.5。新仓库首次在没有 Vivado 的电脑上编译还需 Git 和 python -m pip install --target build/tools ziglang==0.13.0 --no-deps。上游内核由编译脚本首次联网获取。指定实际 J3 端口。自动下载发送 ! 触发看门狗，当前应用状态会丢失。自定义应用应保留该命令或使用手动模式。
 
-- [SMP 示例](firmware/smp/app.c) 由 python scripts/rtos.py --smp 编译，输出 build/smp.mci。串口发送 ? 查询任务进度，d 查询 DDR 和剩余堆。启动自检通过后显示 PASS SMP。验证脚本为 python scripts/smp_test.py --port COM4。
+- [SMP 示例](firmware/smp/app.c) 由 python scripts/rtos.py --ddr 编译，输出 build/ddr_app.mci。使用 --bram 下载 v1.1 时请加 --ram，以免改写引导器所在的旧槽组。串口发送 ? 查询任务进度，d 查询 DDR 和剩余堆。启动自检通过后显示 PASS SMP。验证脚本为 python scripts/smp_test.py --port COM4。
 - [v1.0 AMP 示例](firmware/rtos/app.c) 由 python scripts/rtos.py 编译，输出 build/app.elf、app.bin、app.mci。可在此基础上改写任务和外设逻辑。额外 C 文件须加入 scripts/rtos.py 的编译列表。
 - [裸机示例](firmware/boot/hello.c) 由 python scripts/boot.py --hello 编译，生成 build/hello.mci。核 0 占用串口，其他核等待。发送 ? 可查看回复。
-- 只向自己控制的板子下载可信的 .mci 文件。CRC32 检测传输损坏，不提供签名验证。持久化下载须收到 MC09 SAVED。MC08 OK 只代表四核镜像校验成功，应用是否正常运行请看后续输出。
+- 只向自己控制的板子下载可信的 .mci 文件。CRC32 检测传输损坏，不提供签名验证。持久化下载须收到 MC12 SAVED（旧协议为 MC09 SAVED）。MC12 OK 或 MC08 OK 代表引导器校验成功，应用是否正常运行请看后续输出。
 
 [Flash 分区与引导协议](flash-v0.9.md) · [v0.8 原始包格式](bootloader-v0.8.md)
 
