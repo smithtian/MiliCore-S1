@@ -1,4 +1,4 @@
-# MiliCore-S1 四核 RISC-V 原型 v0.5
+# MiliCore-S1 四核 RISC-V 原型 v0.6
 
 在米联客 MA703FA35T 上运行的四核 SystemVerilog SoC。四个自研 RV32IMA 流水核以 75 MHz 运行同一份 C 固件，通过共享 RAM 和邮箱通信。已在 XC7A35T 上完成 JTAG 临时加载和 LED 验证。目标器件为 `xc7a35tfgg484-2`。
 
@@ -13,7 +13,7 @@
 ./scripts/run.ps1 -Implement
 ```
 
-第一条生成 C 演示、汇编测试、Python 参考向量并执行 XSim。第二条重复测试并运行 Vivado。均不下载硬件。构建产物在 build 下，含 demo.elf、demo.hex、regression.log、area.rpt、timing.rpt、board.dcp 和 board.bit。新构建后须复核时序报告。
+第一条生成 C 演示、汇编测试、Python 参考向量并执行 XSim。第二条重复测试并运行 Vivado。布线后临时增加 0.350 ns 的建立时间不确定度执行物理优化，报告和时序检查前恢复原约束。均不下载硬件。构建产物在 build 下，含 demo.elf、demo.hex、regression.log、area.rpt、timing.rpt、board.dcp 和 board.bit。新构建后须复核时序报告。
 
 如需 Vivado 图形工程，先运行上述任一命令生成固件，再从仓库根目录执行以下命令。生成的工程为 `vivado/MiliCore.xpr`，顶层为 `board`。
 
@@ -28,7 +28,17 @@ Set-Location build
 & C:/Xilinx/Vivado/2021.1/bin/vivado.bat -mode batch -source ../scripts/probe.tcl -log probe.log -nojournal
 ```
 
-## v0.5 多核同步
+## v0.6 外设
+
+[寄存器、FEP 接线和驱动说明](peripherals-v0.6.md) · [外设 RTL](rtl/peripherals.svh) · [C 驱动](firmware/io.h) · [专项测试](verification/io_tb.sv)
+
+- 新增 32 路 FEP1 GPIO，默认全部为输入。引脚复用提供 8 路 PWM、UART1、两路 SPI 和两路 I²C。接线前确认 Bank 15 的 VADJ 与 3.3 V 约束匹配。
+- UART0 仍连接 J3。两路 UART 的 RX 和 TX 均有独立 16 字节 FIFO，115200 8N1。
+- 4 路独立通用定时器、看门狗、11 位中断源和 4 组核路由掩码。启动自检让每个核响应对应的通用定时器。复位后看门狗默认关闭。
+- 串口小写 w 会启动约 10 ms 的看门狗并停止喂狗，触发整个 SoC 软复位，丢失运行状态。重启后的 WDT=1 表示看门狗复位，KEY1 可清除此标志。测试脚本为 scripts/watchdog_test.ps1 -Port COM4。
+- 启动自检不驱动扩展接口。GPIO、SPI、UART1 在芯片内回环，I²C 自检检测无设备时的 NACK。外部应答、读取和时钟拉伸由仿真从机验证。
+
+## 多核同步
 
 - 四个核的 mhartid 为 0 至 3。每核独占 32 KiB 双端口 RAM，另有 32 KiB 共享 RAM，合计 160 KiB。四核使用同一镜像，不能把四份代码区视作一段连续可用内存。
 - 共享总线在上次获准的核之后开始轮询。选择结果寄存一拍，响应只交给当前事务的发起核。任一持续请求最多等待其他核三次授权，停顿时间不计入授权次数。
@@ -45,12 +55,12 @@ Set-Location build
 
 每核实现 RV32I 基础指令、机器模式 CSR 子集和 8 条 M 扩展指令。乘法将操作数分成 17 位带符号的高低部分，用每核 4 个 DSP48E1 计算部分积并合并。除法逐位计算商，处理除零与有符号溢出。中断可取消未提交的长指令，mret 后从该指令重新执行。每核有 64 位 mcycle 和 minstret，可分高低 32 位访问，另有只读 cycle 和 instret 别名。
 
-四个核在各自 32 KiB RAM 中执行同一镜像，启动时清空各自 BSS。共享 RAM 为 0x10000000 起的 32 KiB。每核先等待一次定时器中断，再通过机器软件中断交换序号和异或结果。每方向最多一条未确认消息。等待应答超过约一秒会锁存错误。异常入口使用直达 mtvec，支持 mie、mip 的 MSIP 和 MTIP 位，软件中断优先。测试 CoreMark 期间用共享字 0x10000004 暂停等待核 的应答超时检测。当前无外部中断控制器、C 扩展或 RTOS。
+四个核在各自 32 KiB RAM 中执行同一镜像，启动时清空各自 BSS。共享 RAM 为 0x10000000 起的 32 KiB。每核先等待一次定时器中断，再通过机器软件中断交换序号和异或结果。每方向最多一条未确认消息。等待应答超过约一秒会锁存错误。异常入口使用直达 mtvec，支持机器外部、软件和定时器中断，优先级从高到低为 MEIP、MSIP、MTIP。测试 CoreMark 期间用共享字 0x10000004 暂停等待核的应答超时检测。当前无 C 扩展或 RTOS。
 
 | 对齐的 32 位地址 | 用途 |
 |---|---|
 | 0x20000000 / 04 | LED 置位 / 清零 |
-| 0x20001000 | 写发送、读接收并清除错误。发送忙时写入会触发访问异常 |
+| 0x20001000 | 写发送、读接收并清除错误。发送 FIFO 满时写入会触发访问异常 |
 | 0x20001004 | bit 0 可发送，1 可读，2 接收溢出，3 帧错误 |
 | 0x20002000 / 04 | 读邮箱状态、写一置位 / 写一清零，位 0 至 3 对应四个核 |
 | 0x20003000 / 04 | 只读 mtime 低 / 高 32 位，每个 75 MHz 时钟递增 |
@@ -59,7 +69,7 @@ Set-Location build
 | 0x20003018 / 1C | 核 2 的 mtimecmp 低 / 高 32 位 |
 | 0x20003020 / 24 | 核 3 的 mtimecmp 低 / 高 32 位 |
 
-[固件接口](firmware/milicore.h) 提供 read_cycle、read_instret（低 32 位）、ticks、alarm_at、send、irq_init、getch_nowait 和精简 printf（%u、%x、%s、%c、%%）。常规通信仅核 0 使用 UART，四核测试结束后按核编号依次输出。UART 是单字节缓冲，查询请一次发一个问号。
+[固件接口](firmware/milicore.h) 提供 read_cycle、read_instret（低 32 位）、ticks、alarm_at、send、irq_init、getch_nowait 和精简 printf（%u、%x、%s、%c、%%）。常规通信仅核 0 使用 UART，四核测试结束后按核编号依次输出。UART0 使用 FIFO，常规通信每 256 轮读取一条单字符命令。
 
 ### USB-UART
 
@@ -75,6 +85,7 @@ Set-Location build
 
 | 串口命令 | 操作 |
 |---|---|
+| w | 启动看门狗复位测试，丢弃当前运行状态 |
 | ? | 查询环形通信轮数和核 0 定时器中断次数 |
 | b / v | 核 0 单独运行性能组 / 校验组 |
 | p / t | 四核同时运行性能组 / 校验组 |
@@ -101,18 +112,19 @@ Set-Location build
 
 ## 本次验证
 
-MA703FA35T 实板通过 CP210x 收到以下启动日志。前 1024 轮用时 4.56049 ms，平均约 334.02 个时钟周期。该数值来自本次固件的往返测试。随后连续两次问号查询收到 round=1339648 和 round=1339904，两次均为 timer=1。
+MA703FA35T 实板通过 CP210x 收到以下启动日志。前 1024 轮用时 4.3296 ms，平均每轮 317.11 个时钟周期。通过串口发送 w 后，四核重启并报告 IO PASS IRQ=4 WDT=1，随后再次通过百万轮通信测试。
 
 ```text
-MiliCore-S1 v0.5 4x75MHz
+MiliCore-S1 v0.6 4x75MHz
+IO PASS IRQ=4 WDT=0
 IPI=12 LOCK=2048 LRSC=2048 AMO=2048 PASS
-IPC 1024 PASS ticks=342037
+IPC 1024 PASS ticks=324720
 IPC 1000000 PASS
 ```
 
-XSim 核对 7967 次寄存器写回（含 2560 次 RV32M 运算），验证计数器跨低字进位和四核除法中断恢复，注入伪随机总线停顿。测试台以 115200 波特率向 RX 输入问号并独立解码 TX，校验启动行、查询响应和 1024 轮通过信息。此次运行每核各触发一次定时器中断，核 0 至 3 分别进入 1044、1046、1045、1045 次软件中断。四核同时请求时发生 9880 次授权，持续请求等待没有超过三次其他核授权。此测试未覆盖全部指令和特权行为。
+XSim 核对 7967 次寄存器写回（含 2560 次 RV32M 运算），验证计数器跨低字进位和四核除法中断恢复，注入伪随机总线停顿。测试台以 115200 波特率向 RX 输入问号并独立解码 TX，校验启动行、查询响应和 1024 轮通过信息。此次运行每核各触发一次机器定时器中断和一次机器外部中断，核 0 至 3 分别进入 1354、1356、1356、1356 次软件中断。四核同时请求时发生 10016 次授权，持续请求等待没有超过三次其他核授权。此测试未覆盖全部指令和特权行为。
 
-布局布线后 8964 LUT、3394 FF、40 RAMB36、16 DSP48E1，12864 条可布线网络全部完成。已约束路径 WNS +0.559 ns、WHS +0.079 ns。异步复位、LED 和串口未指定外部 I/O 延迟。
+布局布线后 10627 LUT、4658 FF、40 RAMB36、16 DSP48E1，15399 条可布线网络全部完成。已约束路径 WNS +0.360 ns、WHS +0.036 ns。异步复位、LED、FEP1 和串口未指定外部 I/O 延迟。
 
 在 build 目录运行以下脚本可对同一布线结果重算时序，不会改变硬件时钟。
 
@@ -120,7 +132,7 @@ XSim 核对 7967 次寄存器写回（含 2560 次 RV32M 运算），验证计�
 & C:/Xilinx/Vivado/2021.1/bin/vivado.bat -mode batch -source ../scripts/sweep.tcl
 ```
 
-正常构建采用自动派生的 75 MHz 时钟，最终时序以 timing.rpt 为准。离线 sweep 脚本临时覆盖派生时钟，Vivado 会提示时钟覆盖。100 MHz 的估算建立裕量为 −2.774 ns，关键路径从复位同步寄存器到核 3 的异常原因寄存器复位端。实板未运行 100 MHz。
+正常构建采用自动派生的 75 MHz 时钟，最终时序以 timing.rpt 为准。离线 sweep 脚本临时覆盖派生时钟，Vivado 会提示时钟覆盖。100 MHz 的估算建立裕量为 −2.973 ns，关键路径从核 1 的私有 RAM 到周期计数器第 54 位。实板未运行 100 MHz。
 
 ## 上板与验证
 

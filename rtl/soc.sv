@@ -11,8 +11,15 @@ module local_ram #(parameter IMAGE="demo.hex")(
 endmodule
 
 module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651)(
- input logic clk, reset, pause_bus, output logic [3:0] leds,
- input wire rx, output wire tx);
+ input logic clk, cold_reset, pause_bus, output logic [3:0] leds,
+ input wire rx, output wire tx,input wire [31:0] pins,
+ output wire [31:0] drive,enable);
+ wire trip;
+ wire reset=cold_reset || trip;
+ logic watchdog_boot;
+ always_ff @(posedge clk)
+   if(cold_reset) watchdog_boot<=0;
+   else if(trip) watchdog_boot<=1;
  localparam N=4;
  wire [N-1:0] req,ext,ready,fault;
  wire [31:0] addr[0:N-1],wd[0:N-1];
@@ -41,12 +48,14 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651)(
  wire shared_hit=address[31:15]==17'h2000;
  logic [63:0] mtime,cmp[0:N-1];
  wire [N-1:0] timer_irq;
- wire [7:0] rxbyte;
- wire rxvalid,txbusy,overrun,frame_err;
- wire uart_data=accept && address==32'h20001000;
- uart8n1 #(.DIV(DIV)) uart(clk,reset,rx,tx,
-   uart_data && mask[0],data[7:0],txbusy,
-   uart_data && !(|mask),rxbyte,rxvalid,overrun,frame_err);
+ wire [3:0] meip;
+ wire [31:0] io_result;
+ wire io_error;
+ wire console=address[31:3]==29'h4000200;
+ wire io_region=address[31:12]==20'h20004 || console;
+ wire [11:0] offset=console ? {9'h020,address[2:0]} : address[11:0];
+ peripherals #(.DIV(DIV)) io(clk,reset,accept && io_region,offset,mask,data,
+    io_result,io_error,rx,tx,pins,drive,enable,meip,trip);
  (* ram_style="block" *) logic [31:0] shared_mem[0:8191];
  logic [31:0] shared_q;
  logic from_ram;
@@ -106,14 +115,12 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651)(
      if(accept) begin
        owner<=sel; last<=sel; err<=0; reply<=0; from_ram<=shared_hit;
        if(shared_hit && sc) begin from_ram<=0; reply<={31'b0,!sc_ok}; end
-       if(!shared_hit) case(address)
+       if(io_region) begin
+         reply<=io_result; err<=io_error;
+         if(offset==12'h608) begin reply<={31'b0,watchdog_boot}; err<=0; end
+       end else if(!shared_hit) case(address)
          32'h20000000:begin reply<={28'b0,leds}; if(mask[0]) leds<=leds|data[3:0]; end
          32'h20000004:if(mask[0]) leds<=leds & ~data[3:0];
-         32'h20001000:begin
-           reply<={24'b0,rxbyte};
-           if(mask[0] && txbusy) err<=1;
-         end
-         32'h20001004:reply<={28'b0,frame_err,overrun,rxvalid,!txbusy};
          32'h20003000:reply<=mtime[31:0];
          32'h20003004:reply<=mtime[63:32];
          32'h20002000:begin reply<={28'b0,pending}; if(mask[0]) pending<=pending|data[3:0]; end
@@ -153,12 +160,15 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651)(
    assign fault[h]=valid_q && error_q;
    local_ram #(.IMAGE(IMAGE)) ram(clk,fetch,en,pc[14:2],addr[h][14:2],be[h],wd[h],iq,dq);
    rv32_core #(.HART(h)) cpu(clk,reset,fetch,pc,iq,req[h],addr[h],wd[h],be[h],
-     ready[h],fault[h],response,pending[h],timer_irq[h],atomic_op[h]);
+     ready[h],fault[h],response,pending[h],timer_irq[h],meip[h],atomic_op[h]);
  end
 endmodule
 
 module board(input wire I_sysclk,I_rstn, input wire uart_rx, output wire uart_tx,
-             output wire [3:0] O_led);
+             output wire [3:0] O_led,inout wire [31:0] fep);
+ wire [31:0] drive,enable;
+ for(genvar k=0;k<32;k=k+1)
+   assign fep[k]=enable[k] ? drive[k] : 1'bz;
  wire clk,locked;
 `ifdef SYNTHESIS
  wire raw,fb,feedback;
@@ -173,7 +183,7 @@ module board(input wire I_sysclk,I_rstn, input wire uart_rx, output wire uart_tx
 `endif
  (* ASYNC_REG="TRUE" *) logic [2:0] sync=3'b111;
  always_ff @(posedge clk) sync<={sync[1:0],!I_rstn || !locked};
- soc #(.DIV(651)) dut(clk,sync[2],1'b0,O_led,uart_rx,uart_tx);
+ soc #(.DIV(651)) dut(clk,sync[2],1'b0,O_led,uart_rx,uart_tx,fep,drive,enable);
 endmodule
 // Single-byte receiver. Reading DATA clears sticky errors. Keep the oldest
 // unread byte on overrun. A simultaneous read and arrival takes the new byte.
@@ -219,3 +229,5 @@ module uart8n1 #(parameter integer DIV=434)(
    end
  end
 endmodule
+
+`include "peripherals.svh"

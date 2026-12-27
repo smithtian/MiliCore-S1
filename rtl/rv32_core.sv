@@ -5,15 +5,16 @@ module rv32_core #(parameter integer HART=0)(
  output logic fetch, output logic [31:0] pc, input logic [31:0] imem,
  output logic req, output logic [31:0] addr, wdata, output logic [3:0] strb,
  input logic ready, fault, input logic [31:0] rdata,
- input logic msip, mtip, output logic [5:0] atomic_op
+ input logic msip, mtip, meip, output logic [5:0] atomic_op
 );
  logic [31:0] insn,ip;
  logic prefetched;
  logic [31:0] regs[0:31];
  logic [31:0] epc, cause, tval, tvec, scratch, status, mie;
- wire [31:0] mip={24'b0,mtip,3'b0,msip,3'b0};
+ wire [31:0] mip={20'b0,meip,3'b0,mtip,3'b0,msip,3'b0};
  wire software_irq=msip && mie[3];
- wire irq=status[3] && (software_irq || (mtip && mie[7]));
+ wire external_irq=meip && mie[11];
+ wire irq=status[3] && (external_irq || software_irq || (mtip && mie[7]));
  logic ex, wb, we;
  logic [31:0] xpc, wpc, result;
  logic [4:0] rd;
@@ -76,7 +77,7 @@ module rv32_core #(parameter integer HART=0)(
     12'h341:old=epc;
     12'h342:old=cause;
     12'h343:old=tval;
-    12'h344:old=mip; // both pending bits are controlled by MMIO
+    12'h344:old=mip; // pending bits are controlled by MMIO
     12'hb00,12'hc00:old=cycles[31:0];
     12'hb80,12'hc80:old=cycles[63:32];
     12'hb02,12'hc02:old=retired[31:0];
@@ -209,7 +210,7 @@ module rv32_core #(parameter integer HART=0)(
      pc<=tvec; ex<=0; prefetched<=0; req<=0; wb<=0;
      epc<=dtrap ? wpc : xpc;
      cause<=dtrap ? (|strb ? 7 : 5) :
-            irq ? (software_irq ? 32'h80000003 : 32'h80000007) : why;
+            irq ? (external_irq ? 32'h8000000b : software_irq ? 32'h80000003 : 32'h80000007) : why;
      tval<=dtrap ? addr : irq ? 0 : bad;
      status[7]<=status[3]; status[3]<=0;
     end else if(ex) begin
@@ -217,7 +218,7 @@ module rv32_core #(parameter integer HART=0)(
      if(ret) begin status[3]<=status[7]; status[7]<=1; end
      if(cw) case(csr)
       12'h300:status<=32'h1800 | (updated & 32'h88);
-      12'h304:mie<=updated & 32'h88;
+      12'h304:mie<=updated & 32'h888;
       12'h305:tvec<=updated & ~3;
       12'h340:scratch<=updated;
       12'h341:epc<=updated & ~3;

@@ -1,4 +1,4 @@
-#include "milicore.h"
+#include "io.h"
 #define MSG REG(0x10000000)
 #define COMMAND REG(0x10000004)
 #define LOCK REG(0x10000010)
@@ -40,10 +40,14 @@ void rendezvous(void) {
 static void self_test(u32 hart) {
     if(!hart) {
         COMMAND=ARRIVED=EPOCH=LOCK=PROTECTED=LRCOUNT=AMOCOUNT=0;
-        printf("MiliCore-S1 v0.5 4x75MHz\r\n");
+        printf("MiliCore-S1 v0.6 4x75MHz\r\n");
         send(14);
     } else wait_for_ipi(0);
     rendezvous();
+    int rc=io_check(hart);
+    if(rc) fail(100+rc);
+    rendezvous();
+    if(!hart) printf("IO PASS IRQ=4 WDT=%u\r\n",IO_WDT_CAUSE);
     for(u32 d=1;d<HARTS;++d) {
         u32 dst=(hart+d)&3;
         TOKEN(dst)=(d<<8)|hart;
@@ -66,6 +70,10 @@ static void self_test(u32 hart) {
     }
 }
 static void command(int c) {
+    if(c=='w') {
+        IO_WDT_SET(CLOCK_HZ/100);
+        for (;;) {}
+    }
     if(c=='b'||c=='v'||c=='p'||c=='t') {
         COMMAND=c;
         if(c=='p'||c=='t') send(14);

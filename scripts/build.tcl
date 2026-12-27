@@ -6,6 +6,11 @@ opt_design
 place_design -directive Explore
 phys_opt_design
 route_design
+# Temporarily tighten setup for post-route optimization only.
+set cpu_clk [get_clocks -of_objects [get_pins pll/CLKOUT0]]
+set_clock_uncertainty -setup 0.350 $cpu_clk
+phys_opt_design -directive AggressiveExplore
+set_clock_uncertainty -setup 0.000 $cpu_clk
 report_utilization -file area.rpt
 report_timing_summary -file timing.rpt
 report_route_status -file route.rpt

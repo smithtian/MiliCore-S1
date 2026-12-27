@@ -12,6 +12,7 @@ try {
   if ($LASTEXITCODE) {throw 'assembly build failed'}
   python verification/random_alu.py
   if ($LASTEXITCODE) {throw 'ALU vectors failed'}
+  & ./scripts/io_sim.ps1
   & ./scripts/sim.ps1
   if ($Implement) {
     Set-Location build

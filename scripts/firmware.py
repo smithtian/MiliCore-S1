@@ -7,7 +7,7 @@ def run(*args):
     sp.run([zig,*args],cwd=root,check=True)
 test = 'test' in sys.argv
 name = 'test' if test else 'demo'
-sources = ['verification/check.S'] if test else ['firmware/start.S','firmware/main.c','firmware/sdk.c']
+sources = ['verification/check.S'] if test else ['firmware/start.S','firmware/main.c','firmware/sdk.c','firmware/io.c']
 if not test:
     revision='96a71e474305e2ba177bcc5427a46f5429582bc8'
     cm=root/'build/coremark'

@@ -1,12 +1,16 @@
-#include "milicore.h"
+#include "io.h"
 #include <stdarg.h>
-volatile u32 incoming, alarms;
+volatile u32 incoming, alarms, ext_seen;
 
 __attribute__((interrupt("machine"),aligned(4)))
 static void isr(void) {
     u32 cause;
     __asm__ volatile("csrr %0,mcause":"=r"(cause));
-    if (cause==0x80000003u) {
+    if (cause==0x8000000bu) {
+        u32 active=IO_PENDING & IO_ROUTE(hart_id());
+        IO_PENDING=active;
+        ext_seen|=active;
+    } else if (cause==0x80000003u) {
         ACK=1u<<hart_id();
         BARRIER();
         incoming=1;
@@ -22,7 +26,7 @@ void irq_init(void) {
     incoming=0;
     alarms=0;
     __asm__ volatile("csrw mtvec,%0\ncsrw mie,%1\ncsrsi mstatus,8"
-                     :: "r"(isr),"r"(0x88):"memory");
+                     :: "r"(isr),"r"(0x888):"memory");
 }
 void putch(char c) {
     while(!(STATUS&1)) {}

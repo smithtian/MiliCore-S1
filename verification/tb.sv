@@ -10,7 +10,7 @@ module tb;
  integer idx=0;
  initial $readmemh("expected.hex",expected);
  local_ram #(.IMAGE("alu.hex")) im(clk,fetch,1'b0,pc[14:2],13'b0,4'b0,32'b0,insn,);
- rv32_core alu(clk,reset,fetch,pc,insn,,,,,1'b0,1'b0,32'b0,1'b0,1'b0,);
+ rv32_core alu(clk,reset,fetch,pc,insn,,,,,1'b0,1'b0,32'b0,1'b0,1'b0,1'b0,);
  always @(posedge clk) if(!reset && alu.writeback) begin
    if(idx>=7967 || alu.wpc!==4*idx || {3'b0,alu.rd,alu.value}!==expected[idx])
       $fatal(1,"ALU mismatch at index %d pc=%h got x%d=%h expected=%h",idx,alu.wpc,alu.rd,alu.value,expected[idx]);
@@ -18,8 +18,10 @@ module tb;
  end
  wire tx;
  logic rx=1;
- soc #(.DIV(651)) demo(clk,reset,lfsr[0],leds,rx,tx);
- soc #(.IMAGE("test.hex")) checks(clk,reset,lfsr[1],check_leds,1'b1,);
+ wire [31:0] expansion_oe;
+ soc #(.DIV(651)) demo(clk,reset,lfsr[0],leds,rx,tx,32'hffffffff,,expansion_oe);
+ always @(posedge clk) if(!reset && expansion_oe!==0) $fatal(1,"unexpected FEP driver");
+ soc #(.IMAGE("test.hex")) checks(clk,reset,lfsr[1],check_leds,1'b1,,32'hffffffff,,);
  // Drive '?' once. Decode physical TX independently at 115200, 8N1.
  localparam BITTIME=8681;
  logic [9:0] query={1'b1,8'h3f,1'b0};
@@ -41,22 +43,24 @@ module tb;
    if(ch==10) begin
      $display("UART %s",line);
      case(lines)
-       0:if(line!="MiliCore-S1 v0.5 4x75MHz") $fatal(1,"boot");
-       1:if(line!="IPI=12 LOCK=2048 LRSC=2048 AMO=2048 PASS") $fatal(1,"atomics");
-       2:if(line!="round=256 timer=1") $fatal(1,"RX or timer");
-       3:if(line.substr(0,19)!="IPC 1024 PASS ticks=" || line.len()<21) $fatal(1,"IPC");
+       0:if(line!="MiliCore-S1 v0.6 4x75MHz") $fatal(1,"boot");
+       1:if(line!="IO PASS IRQ=4 WDT=0") $fatal(1,"peripherals");
+       2:if(line!="IPI=12 LOCK=2048 LRSC=2048 AMO=2048 PASS") $fatal(1,"atomics");
+       3:if(line!="round=256 timer=1") $fatal(1,"RX or timer");
+       4:if(line.substr(0,19)!="IPC 1024 PASS ticks=" || line.len()<21) $fatal(1,"IPC");
        default:$fatal(1,"unexpected line");
      endcase
      lines=lines+1; line="";
    end else if(ch!=13) line={line,ch};
  end
- integer ipi[0:3],timers[0:3],missed[0:3];
+ integer ext_count[0:3],ipi[0:3],timers[0:3],missed[0:3];
  for(genvar h=0;h<4;h=h+1) begin: monitor
    always @(posedge clk) begin
-     if(reset) begin ipi[h]<=0; timers[h]<=0; missed[h]<=0; end
+     if(reset) begin ext_count[h]<=0; ipi[h]<=0; timers[h]<=0; missed[h]<=0; end
      else begin
        if(demo.hart[h].cpu.ex && demo.hart[h].cpu.advance && demo.hart[h].cpu.irq)
-         if(demo.hart[h].cpu.software_irq) ipi[h]<=ipi[h]+1;
+         if(demo.hart[h].cpu.external_irq) ext_count[h]<=ext_count[h]+1;
+         else if(demo.hart[h].cpu.software_irq) ipi[h]<=ipi[h]+1;
          else timers[h]<=timers[h]+1;
        if(!demo.ext[h] || (demo.accept && demo.sel==h)) missed[h]<=0;
        else if(demo.accept) begin
@@ -93,9 +97,9 @@ module tb;
      if(hop==3) rounds<=rounds+1;
      hop<=(hop+1)&3;
    end
-   if(rounds>=1024 && lines==4 && check_leds===15 && idx==7967) begin
+   if(rounds>=1024 && lines==5 && check_leds===15 && idx==7967) begin
      for(integer k=0;k<4;k=k+1) begin
-       if(timers[k]!=1 || ipi[k]<1027) $fatal(1,"interrupt counts");
+       if(ext_count[k]!=1 || timers[k]!=1 || ipi[k]<1027) $fatal(1,"interrupt counts");
        $display("hart %d timer=%d ipi=%d",k,timers[k],ipi[k]);
      end
      if(!contested) $fatal(1,"no four-way contention");
