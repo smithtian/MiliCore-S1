@@ -1,4 +1,4 @@
-param([switch]$Implement)
+param([switch]$Implement,[switch]$BareMetal)
 $ErrorActionPreference='Stop'
 Push-Location "$PSScriptRoot/.."
 try {
@@ -14,6 +14,13 @@ try {
   if ($LASTEXITCODE) {throw 'ALU vectors failed'}
   & ./scripts/io_sim.ps1
   & ./scripts/sim.ps1
+  if ($BareMetal) {
+    foreach ($ext in 'elf','hex','bin') { Copy-Item "build/classic.$ext" "build/demo.$ext" -Force }
+  } else {
+    python scripts/rtos.py
+    if ($LASTEXITCODE) {throw 'RTOS build failed'}
+    & ./scripts/rtos_sim.ps1
+  }
   if ($Implement) {
     Set-Location build
     & C:/Xilinx/Vivado/2021.1/bin/vivado.bat -mode batch -source ../scripts/build.tcl

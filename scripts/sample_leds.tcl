@@ -17,11 +17,11 @@ for {set i 0} {$i<100} {incr i} {
     set led ""
     foreach cell {668 665 674 671} {append led [string index $bits $cell]}
     dict incr states $led
-    after 7
+    after 12
 }
 puts "LED1..4 sample counts: $states"
 foreach pattern {1000 1001 1010 1011} {
     if {![dict exists $states $pattern]} {error "Missing LED state $pattern"}
 }
 if {[dict size $states]!=4} {error "Check LED1 completion / LED2 failure"}
-puts "PASS million-round flag, no error flag, both heartbeats"
+puts "PASS completion flag, no error flag, both heartbeats"
