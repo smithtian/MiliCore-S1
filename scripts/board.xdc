@@ -45,3 +45,12 @@ set_property -dict {PACKAGE_PIN H17 IOSTANDARD LVCMOS33 DRIVE 4 SLEW SLOW} [get_
 set_property -dict {PACKAGE_PIN H18 IOSTANDARD LVCMOS33 DRIVE 4 SLEW SLOW} [get_ports {fep[29]}]
 set_property -dict {PACKAGE_PIN M13 IOSTANDARD LVCMOS33 DRIVE 4 SLEW SLOW} [get_ports {fep[30]}]
 set_property -dict {PACKAGE_PIN L13 IOSTANDARD LVCMOS33 DRIVE 4 SLEW SLOW} [get_ports {fep[31]}]
+
+# U2 configuration NOR, clock on the dedicated CCLK pin via STARTUPE2.
+set_property -dict {PACKAGE_PIN T19 IOSTANDARD LVCMOS33 DRIVE 4 SLEW SLOW PULLUP true} [get_ports flash_cs]
+set_property -dict {PACKAGE_PIN P22 IOSTANDARD LVCMOS33 DRIVE 4 SLEW SLOW} [get_ports {flash_dq[0]}]
+set_property -dict {PACKAGE_PIN R22 IOSTANDARD LVCMOS33} [get_ports {flash_dq[1]}]
+set_property -dict {PACKAGE_PIN P21 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {flash_dq[2]}]
+set_property -dict {PACKAGE_PIN R21 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {flash_dq[3]}]
+set_property BITSTREAM.CONFIG.SPI_BUSWIDTH 1 [current_design]
+set_property BITSTREAM.CONFIG.CONFIGRATE 3 [current_design]

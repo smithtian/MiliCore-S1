@@ -1,7 +1,7 @@
 #include "io.h"
 int main(unsigned hart) {
     if(hart) for(;;) {}
-    printf("MiliCore v0.8 UART Hello!\r\n");
+    printf("MiliCore v0.9 UART Hello!\r\n");
     SET=1;
     for(;;) {
         int c=getch_nowait();

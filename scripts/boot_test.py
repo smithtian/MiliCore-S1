@@ -1,4 +1,4 @@
-"""Destructive to runtime only: exercise the v0.8 loader and restore FreeRTOS."""
+"""Destructive to runtime only: exercise the v0.9 loader and restore FreeRTOS."""
 import argparse
 import struct
 import serial
@@ -14,7 +14,7 @@ def image(name):
 def exercise(port,hello,app):
     enter(port,False)
     upload(port,hello)
-    expect(port,b'MiliCore v0.8 UART Hello!')
+    expect(port,b'MiliCore v0.9 UART Hello!')
     port.write(b'?')
     expect(port,b'Hello, MiliCore!')
     enter(port,False)
@@ -36,11 +36,11 @@ def exercise(port,hello,app):
         expect(port,b'MC08 READY')
     port.write(b'G')
     expect(port,b'MC08 OK')
-    expect(port,b'MiliCore v0.8 UART Hello!')
+    expect(port,b'MiliCore v0.9 UART Hello!')
     print('PASS previous image survived oversized, corrupt and interrupted transfers')
     enter(port,False)
     upload(port,app)
-    expect(port,b'MiliCore-S1 v0.8 FreeRTOS V11.1.0 WDT=1')
+    expect(port,b'MiliCore-S1 v0.9 FreeRTOS V11.1.0 WDT=1')
     expect(port,b'PASS FreeRTOS AMP=4 preempt=4 queue=OK')
     print('PASS UART application replacement and four-hart restart')
 

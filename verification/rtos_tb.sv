@@ -16,7 +16,7 @@ module rtos_tb;
      repeat(651) @(negedge clk);
    end
  end
- soc dut(clk,reset,1'b0,leds,rx,tx,32'hffffffff,,oe);
+ soc dut(clk,reset,1'b0,leds,rx,tx,32'hffffffff,,oe,,,);
  integer ticks[0:3],yields[0:3];
  for(genvar h=0;h<4;h++) begin: check
    always @(posedge clk) begin

@@ -15,15 +15,20 @@ static void say(const char *s) {
     while(*s) putch(*s++);
     putch('\r'); putch('\n');
 }
+static u32 step(u32 c,u32 v) {
+    c^=v;
+    for(int k=0;k<32;k++) c=(c>>1)^(0xedb88320u & (0u-(c&1)));
+    return c;
+}
 static u32 crc32(volatile u32 *p,u32 bytes) {
     u32 c=~0u;
     for(u32 i=0;i<bytes/4;i++) {
-        c^=p[i];
-        for(int k=0;k<32;k++) c=(c>>1)^(0xedb88320u & (0u-(c&1)));
+        c=step(c,p[i]);
     }
     return ~c;
 }
 static int valid(u32 n) { return n>=4 && n<=0x6000 && !(n&3); }
+#include "flash.h"
 static int local(u32 mode) {
     u32 n=SIZE,crc=CRC;
     if(!valid(n)) return 0;
@@ -80,7 +85,7 @@ static int receive(volatile u32 *dest,u32 n) {
     }
     return 1;
 }
-static int download(void) {
+static int download(int save) {
     u32 header[3];
     say("MC08 HEADER");
     if(!receive(header,12) || header[0]!=0x3830434d || !valid(header[1])) {
@@ -96,6 +101,10 @@ static int download(void) {
     }
     SIZE=n;
     CRC=header[2];
+    if(save) {
+        if(!persist()) { say("MC08 ERR FLASH"); return 0; }
+        say("MC09 SAVED");
+    }
     return all(INSTALL);
 }
 void boot(u32 h) {
@@ -107,15 +116,24 @@ void boot(u32 h) {
         int ch;
         do {
             ch=getch_nowait();
-            if(ch=='U' || ch=='G') break;
+            if(ch=='U' || ch=='P' || ch=='G') break;
         } while(read_cycle()-start<CLOCK_HZ*3/4);
-        if(ch=='U') {
+        if(ch=='U' || ch=='P') {
             automatic=0;
-            if(!download()) continue;
+            if(!download(ch=='P')) continue;
         } else if(automatic || ch=='G') {
-            SIZE=LENGTH;
-            CRC=CHECK;
-            if(!all(VERIFY)) {
+            Header h;
+            u32 slot=ch!='G' && identify()?latest(&h):0;
+            if(slot) {
+                read_flash(slot+256,BUF,h.n);
+                SIZE=h.n;
+                CRC=h.crc;
+                say(slot==SLOT?"MC09 A":"MC09 B");
+            } else {
+                SIZE=LENGTH;
+                CRC=CHECK;
+            }
+            if(!all(slot?INSTALL:VERIFY)) {
                 say("MC08 ERR IMAGE");
                 automatic=0;
                 continue;

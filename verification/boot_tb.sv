@@ -4,7 +4,7 @@ module boot_tb;
  logic clk=0,reset=1,rx=1;
  always #6.667 clk=~clk;
  wire [3:0] leds;
- soc #(.DIV(DIV)) dut(clk,reset,1'b0,leds,rx,,32'hffffffff,,);
+ soc #(.DIV(DIV)) dut(clk,reset,1'b0,leds,rx,,32'hffffffff,,,,,);
  string line="";
  integer lines=0;
  // Observe UART writes. Physical TX framing is checked in the bare metal bench.

@@ -26,7 +26,7 @@ def expect(port,reply,timeout=3):
             return
         if raw.startswith(b'MC08 ERR'):
             raise RuntimeError(raw.decode(errors='replace'))
-    raise TimeoutError('No '+reply.decode()+' reply. Check the v0.8 bitstream and COM port; retry with --manual and press KEY1.')
+    raise TimeoutError('No '+reply.decode()+' reply. Check the v0.9 bitstream and COM port; retry with --manual and press KEY1.')
 
 def enter(port,manual):
     port.reset_input_buffer()
@@ -36,15 +36,17 @@ def enter(port,manual):
         port.write(b'!')
     expect(port,b'MC08 READY',15 if manual else 3)
 
-def upload(port,image):
-    port.write(b'U')
+def upload(port,image,persist=False):
+    port.write(b'P' if persist else b'U')
     expect(port,b'MC08 HEADER')
     port.write(image[:12])
     expect(port,b'MC08 DATA')
     if port.write(image[12:])!=len(image)-12:
         raise IOError('Short serial write')
+    if persist:
+        expect(port,b'MC09 SAVED',15)
     expect(port,b'MC08 OK',6)
-    print('Verified on all four harts. Starting application (volatile BRAM).',flush=True)
+    print('Verified on all four harts. '+('Saved to Flash.' if persist else 'Temporary BRAM boot.'),flush=True)
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
@@ -53,6 +55,7 @@ def main():
     group.add_argument('--image',type=Path,help='Use an existing .mci file instead of compiling FreeRTOS')
     group.add_argument('--hello',action='store_true',help='Build the standalone UART example')
     parser.add_argument('--manual',action='store_true',help='Wait for KEY1 instead of sending !')
+    parser.add_argument('--ram',action='store_true',help='Temporary boot without writing Flash')
     parser.add_argument('--monitor',action='store_true',help='Show console output until Ctrl+C')
     args=parser.parse_args()
     try:
@@ -70,7 +73,7 @@ def main():
     print(f'{path.name} -> {args.port} at 115200 8N1',flush=True)
     with serial.Serial(args.port,115200,timeout=0.1,write_timeout=5) as port:
         enter(port,args.manual)
-        upload(port,image)
+        upload(port,image,not args.ram)
         if args.monitor:
             while True:
                 sys.stdout.buffer.write(port.read(port.in_waiting or 1))

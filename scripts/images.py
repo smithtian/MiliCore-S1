@@ -15,7 +15,7 @@ def write_package(name):
 
 def combine():
     boot=Path('build/boot.bin').read_bytes()
-    assert 0<len(boot)<=0xc00
+    assert 0<len(boot)<=0xe00
     app=Path('build/app.bin').read_bytes()
     image=boot.ljust(0xff8,b'\0')+package(app)[4:]
     data=image.ljust(32768,b'\0')

@@ -108,7 +108,7 @@ int main(unsigned h) {
         configASSERT(jobs);
         create(1,producer,"producer");
         create(2,consumer,"consumer");
-        printf("MiliCore-S1 v0.8 FreeRTOS " tskKERNEL_VERSION_NUMBER " WDT=%u\r\n",IO_WDT_CAUSE);
+        printf("MiliCore-S1 v0.9 FreeRTOS " tskKERNEL_VERSION_NUMBER " WDT=%u\r\n",IO_WDT_CAUSE);
     } else create(1,worker,"worker");
     vTaskStartScheduler();
     panic(__LINE__);

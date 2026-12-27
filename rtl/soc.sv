@@ -10,10 +10,11 @@ module local_ram #(parameter IMAGE="demo.hex")(
  end
 endmodule
 
+`include "flash.svh"
 module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651)(
  input logic clk, cold_reset, pause_bus, output logic [3:0] leds,
  input wire rx, output wire tx,input wire [31:0] pins,
- output wire [31:0] drive,enable);
+ output wire [31:0] drive,enable, inout wire [3:0] flash_dq, output wire flash_cs,flash_clk);
  wire trip;
  wire reset=cold_reset || trip;
  logic watchdog_boot;
@@ -50,6 +51,11 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651)(
  wire [N-1:0] timer_irq;
  wire [3:0] meip;
  wire [31:0] io_result;
+ wire flash_busy;
+ wire [7:0] flash_rx;
+ wire flash_sel=address==32'h20004610;
+ flash_port nor_port(clk,reset,accept && flash_sel && &mask && !flash_busy,
+   data[10:0],flash_dq,flash_cs,flash_clk,flash_busy,flash_rx);
  wire io_error;
  wire console=address[31:3]==29'h4000200;
  wire io_region=address[31:12]==20'h20004 || console;
@@ -117,6 +123,10 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651)(
        if(shared_hit && sc) begin from_ram<=0; reply<={31'b0,!sc_ok}; end
        if(io_region) begin
          reply<=io_result; err<=io_error;
+         if(flash_sel) begin
+           reply<={23'b0,flash_busy,flash_rx};
+           err<=(|mask) && (flash_busy || !(&mask));
+         end
          if(offset==12'h608) begin reply<={31'b0,watchdog_boot}; err<=0; end
        end else if(!shared_hit) case(address)
          32'h20000000:begin reply<={28'b0,leds}; if(mask[0]) leds<=leds|data[3:0]; end
@@ -165,12 +175,17 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651)(
 endmodule
 
 module board(input wire I_sysclk,I_rstn, input wire uart_rx, output wire uart_tx,
-             output wire [3:0] O_led,inout wire [31:0] fep);
+             output wire [3:0] O_led,inout wire [31:0] fep,
+             inout wire [3:0] flash_dq, output wire flash_cs);
+ wire flash_clk;
  wire [31:0] drive,enable;
  for(genvar k=0;k<32;k=k+1)
    assign fep[k]=enable[k] ? drive[k] : 1'bz;
  wire clk,locked;
 `ifdef SYNTHESIS
+ STARTUPE2 startup(.CFGCLK(),.CFGMCLK(),.EOS(),.PREQ(),.CLK(1'b0),.GSR(1'b0),
+   .GTS(1'b0),.KEYCLEARB(1'b1),.PACK(1'b0),.USRCCLKO(flash_clk),
+   .USRCCLKTS(1'b0),.USRDONEO(1'b1),.USRDONETS(1'b1));
  wire raw,fb,feedback;
  MMCME2_BASE #(.CLKIN1_PERIOD(20.0),.CLKFBOUT_MULT_F(18.0),.CLKOUT0_DIVIDE_F(12.0))
    pll(.CLKIN1(I_sysclk),.CLKFBIN(feedback),.CLKFBOUT(fb),.CLKOUT0(raw),
@@ -183,7 +198,7 @@ module board(input wire I_sysclk,I_rstn, input wire uart_rx, output wire uart_tx
 `endif
  (* ASYNC_REG="TRUE" *) logic [2:0] sync=3'b111;
  always_ff @(posedge clk) sync<={sync[1:0],!I_rstn || !locked};
- soc #(.DIV(651)) dut(clk,sync[2],1'b0,O_led,uart_rx,uart_tx,fep,drive,enable);
+ soc #(.DIV(651)) dut(clk,sync[2],1'b0,O_led,uart_rx,uart_tx,fep,drive,enable,flash_dq,flash_cs,flash_clk);
 endmodule
 // Single-byte receiver. Reading DATA clears sticky errors. Keep the oldest
 // unread byte on overrun. A simultaneous read and arrival takes the new byte.
