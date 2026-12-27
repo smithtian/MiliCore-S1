@@ -40,7 +40,8 @@ def exercise(port,hello,app):
     print('PASS previous image survived oversized, corrupt and interrupted transfers')
     enter(port,False)
     upload(port,app)
-    expect(port,b'MiliCore-S1 v0.9 FreeRTOS V11.1.0 WDT=1')
+    expect(port,b'MiliCore-S1 v1.0 FreeRTOS V11.1.0 WDT=1')
+    expect(port,b'DDR3 READY 256MiB history=1MiB')
     expect(port,b'PASS FreeRTOS AMP=4 preempt=4 queue=OK')
     print('PASS UART application replacement and four-hart restart')
 

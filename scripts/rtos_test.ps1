@@ -42,8 +42,11 @@ try {
       throw 'Bootloader restart failed'
     }
     $boot=$uart.ReadLine().Trim()
+    $ddr=$uart.ReadLine().Trim()
+    if ($ddr -ne 'DDR3 READY 256MiB history=1MiB') {throw "DDR not active: $ddr"}
+    $ddr
     $ok=$uart.ReadLine().Trim()
-    if ($boot -ne 'MiliCore-S1 v0.9 FreeRTOS V11.1.0 WDT=1' -or
+    if ($boot -ne 'MiliCore-S1 v1.0 FreeRTOS V11.1.0 WDT=1' -or
         $ok -ne 'PASS FreeRTOS AMP=4 preempt=4 queue=OK') {throw "Reset failed: $boot / $ok"}
     $boot
     $ok

@@ -14,7 +14,8 @@ endmodule
 module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651)(
  input logic clk, cold_reset, pause_bus, output logic [3:0] leds,
  input wire rx, output wire tx,input wire [31:0] pins,
- output wire [31:0] drive,enable, inout wire [3:0] flash_dq, output wire flash_cs,flash_clk);
+ output wire [31:0] drive,enable, inout wire [3:0] flash_dq, output wire flash_cs,flash_clk,
+ output wire [64:0] ddr_req,input wire [34:0] ddr_rsp);
  wire trip;
  wire reset=cold_reset || trip;
  logic watchdog_boot;
@@ -38,7 +39,11 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651)(
      if(ext[(last+i)%N]) grant=last+i;
  end
  logic modifying,selected;
- wire choose=!busy && !modifying && !selected && |ext && !pause_bus && !reset;
+ logic ddr_wait,ddr_timeout;
+ logic [19:0] ddr_age;
+ logic [63:0] ddr_payload;
+ assign ddr_req={ddr_wait,ddr_payload};
+ wire choose=!ddr_wait && !busy && !modifying && !selected && |ext && !pause_bus && !reset;
  wire accept=selected && !reset;
  always_ff @(posedge clk) begin
    selected<=choose;
@@ -46,6 +51,8 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651)(
  end
  wire [31:0] address=addr[sel], data=wd[sel];
  wire [3:0] mask=be[sel];
+ wire ddr_hit=address[31:28]==4'h4;
+ wire ddr_ok=ddr_rsp[34] && !ddr_timeout;
  wire shared_hit=address[31:15]==17'h2000;
  logic [63:0] mtime,cmp[0:N-1];
  wire [N-1:0] timer_irq;
@@ -112,17 +119,34 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651)(
  end
  always_ff @(posedge clk) begin
    if(reset) begin
+     ddr_wait<=0; ddr_age<=0; ddr_timeout<=0;
      busy<=0; last<=N-1; pending<=0; leds<=0; err<=0; owner<=0;
      mtime<=0;
      for(integer k=0;k<N;k=k+1) cmp[k]<='1;
    end else begin
      mtime<=mtime+1;
      busy<=modifying || (accept && !(shared_hit && rmw));
+     if(ddr_wait) begin
+       ddr_age<=ddr_age+1;
+       if(ddr_rsp[33] || &ddr_age) begin
+         ddr_wait<=0; busy<=1; reply<=ddr_rsp[31:0];
+         err<=ddr_rsp[32] || !ddr_rsp[33];
+         if(!ddr_rsp[33]) ddr_timeout<=1;
+       end
+     end
      if(accept) begin
        owner<=sel; last<=sel; err<=0; reply<=0; from_ram<=shared_hit;
        if(shared_hit && sc) begin from_ram<=0; reply<={31'b0,!sc_ok}; end
-       if(io_region) begin
+       if(ddr_hit) begin
+         if(ddr_ok) begin
+           busy<=0; ddr_wait<=1; ddr_age<=0;
+           ddr_payload<={mask,data,address[27:0]};
+         end else err<=1;
+       end else if(io_region) begin
          reply<=io_result; err<=io_error;
+         if(offset==12'h620) begin
+           reply<={30'b0,ddr_timeout,ddr_ok}; err<=|mask;
+         end
          if(flash_sel) begin
            reply<={23'b0,flash_busy,flash_rx};
            err<=(|mask) && (flash_busy || !(&mask));
@@ -176,7 +200,15 @@ endmodule
 
 module board(input wire I_sysclk,I_rstn, input wire uart_rx, output wire uart_tx,
              output wire [3:0] O_led,inout wire [31:0] fep,
-             inout wire [3:0] flash_dq, output wire flash_cs);
+             inout wire [3:0] flash_dq, output wire flash_cs,
+             output wire [13:0] ddr3_addr, output wire [2:0] ddr3_ba,
+             output wire ddr3_cas_n,ddr3_ras_n,ddr3_we_n,ddr3_reset_n,
+             output wire [0:0] ddr3_ck_p,ddr3_ck_n,ddr3_cke,ddr3_cs_n,ddr3_odt,
+             output wire [1:0] ddr3_dm, inout wire [15:0] ddr3_dq,
+             inout wire [1:0] ddr3_dqs_p,ddr3_dqs_n);
+ wire [64:0] ddr_req;
+ wire [34:0] ddr_rsp;
+ (* ASYNC_REG="TRUE" *) logic [2:0] sync=3'b111;
  wire flash_clk;
  wire [31:0] drive,enable;
  for(genvar k=0;k<32;k=k+1)
@@ -186,19 +218,53 @@ module board(input wire I_sysclk,I_rstn, input wire uart_rx, output wire uart_tx
  STARTUPE2 startup(.CFGCLK(),.CFGMCLK(),.EOS(),.PREQ(),.CLK(1'b0),.GSR(1'b0),
    .GTS(1'b0),.KEYCLEARB(1'b1),.PACK(1'b0),.USRCCLKO(flash_clk),
    .USRCCLKTS(1'b0),.USRDONEO(1'b1),.USRDONETS(1'b1));
- wire raw,fb,feedback;
- MMCME2_BASE #(.CLKIN1_PERIOD(20.0),.CLKFBOUT_MULT_F(18.0),.CLKOUT0_DIVIDE_F(12.0))
-   pll(.CLKIN1(I_sysclk),.CLKFBIN(feedback),.CLKFBOUT(fb),.CLKOUT0(raw),
+ wire raw,fb,feedback,raw200,ref200,sys50;
+ // MIG occupies the clock manager beside V4. Route 50 MHz globally.
+ BUFG input_buf(.I(I_sysclk),.O(sys50));
+ MMCME2_BASE #(.CLKIN1_PERIOD(20.0),.CLKFBOUT_MULT_F(24.0),.CLKOUT0_DIVIDE_F(16.0),.CLKOUT1_DIVIDE(6))
+   pll(.CLKIN1(sys50),.CLKFBIN(feedback),.CLKFBOUT(fb),.CLKOUT0(raw),.CLKOUT1(raw200),
        .LOCKED(locked),.PWRDWN(1'b0),.RST(1'b0));
  BUFG loop_buf(.I(fb),.O(feedback));
  BUFG sys_buf(.I(raw),.O(clk));
+ BUFG ref_buf(.I(raw200),.O(ref200));
+ wire ui,rst,calibrated;
+ wire [27:0] line_addr;
+ wire [127:0] wdata,rdata;
+ wire [15:0] wstrb;
+ wire [1:0] bresp,rresp;
+ wire awvalid,wvalid,arvalid,awready,wready,arready,bready,rready,bvalid,rvalid,rlast;
+ ddr_bridge bridge(clk,sync[2],ddr_req[64],ddr_req[63:0],
+   ddr_rsp[34],ddr_rsp[33],ddr_rsp[32],ddr_rsp[31:0],
+   ui,rst,calibrated,line_addr,wdata,wstrb,awvalid,wvalid,arvalid,
+   awready,wready,arready,bready,rready,bvalid,rvalid,rlast,bresp,rresp,rdata);
+ ddr_mig memory(
+   .ddr3_addr(ddr3_addr),.ddr3_ba(ddr3_ba),.ddr3_cas_n(ddr3_cas_n),
+   .ddr3_ras_n(ddr3_ras_n),.ddr3_we_n(ddr3_we_n),.ddr3_reset_n(ddr3_reset_n),
+   .ddr3_ck_p(ddr3_ck_p),.ddr3_ck_n(ddr3_ck_n),.ddr3_cke(ddr3_cke),
+   .ddr3_cs_n(ddr3_cs_n),.ddr3_odt(ddr3_odt),.ddr3_dm(ddr3_dm),
+   .ddr3_dq(ddr3_dq),.ddr3_dqs_p(ddr3_dqs_p),.ddr3_dqs_n(ddr3_dqs_n),
+   .sys_clk_i(ref200),.sys_rst(locked && I_rstn),.ui_clk(ui),
+   .ui_clk_sync_rst(rst),.aresetn(!rst),.init_calib_complete(calibrated),
+   .app_sr_req(1'b0),.app_ref_req(1'b0),.app_zq_req(1'b0),
+   .s_axi_awaddr(line_addr),.s_axi_awid(3'b0),.s_axi_awlen(8'b0),
+   .s_axi_awsize(3'd4),.s_axi_awburst(2'b01),.s_axi_awlock(1'b0),
+   .s_axi_awcache(4'b0),.s_axi_awprot(3'b0),.s_axi_awqos(4'b0),
+   .s_axi_awvalid(awvalid),.s_axi_awready(awready),
+   .s_axi_wdata(wdata),.s_axi_wstrb(wstrb),.s_axi_wlast(1'b1),
+   .s_axi_wvalid(wvalid),.s_axi_wready(wready),.s_axi_bready(bready),
+   .s_axi_bvalid(bvalid),.s_axi_bresp(bresp),
+   .s_axi_araddr(line_addr),.s_axi_arid(3'b0),.s_axi_arlen(8'b0),
+   .s_axi_arsize(3'd4),.s_axi_arburst(2'b01),.s_axi_arlock(1'b0),
+   .s_axi_arcache(4'b0),.s_axi_arprot(3'b0),.s_axi_arqos(4'b0),
+   .s_axi_arvalid(arvalid),.s_axi_arready(arready),.s_axi_rready(rready),
+   .s_axi_rvalid(rvalid),.s_axi_rlast(rlast),.s_axi_rresp(rresp),.s_axi_rdata(rdata));
 `else
  assign clk=I_sysclk; // drive board-level RTL simulations with the internal clock
  assign locked=1'b1;
+ assign ddr_rsp=0;
 `endif
- (* ASYNC_REG="TRUE" *) logic [2:0] sync=3'b111;
  always_ff @(posedge clk) sync<={sync[1:0],!I_rstn || !locked};
- soc #(.DIV(651)) dut(clk,sync[2],1'b0,O_led,uart_rx,uart_tx,fep,drive,enable,flash_dq,flash_cs,flash_clk);
+ soc #(.DIV(651)) dut(clk,sync[2],1'b0,O_led,uart_rx,uart_tx,fep,drive,enable,flash_dq,flash_cs,flash_clk,ddr_req,ddr_rsp);
 endmodule
 // Single-byte receiver. Reading DATA clears sticky errors. Keep the oldest
 // unread byte on overrun. A simultaneous read and arrival takes the new byte.

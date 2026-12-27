@@ -16,7 +16,10 @@ module rtos_tb;
      repeat(651) @(negedge clk);
    end
  end
- soc dut(clk,reset,1'b0,leds,rx,tx,32'hffffffff,,oe,,,);
+ wire [64:0] ddr_req;
+ wire [34:0] ddr_rsp;
+ axi_memory model(clk,reset,ddr_req,ddr_rsp);
+ soc dut(clk,reset,1'b0,leds,rx,tx,32'hffffffff,,oe,,,,ddr_req,ddr_rsp);
  integer ticks[0:3],yields[0:3];
  for(genvar h=0;h<4;h++) begin: check
    always @(posedge clk) begin
@@ -44,6 +47,8 @@ module rtos_tb;
          if(ticks[i]<20 || yields[i]<2) $fatal(1,"missing tick or yield");
          if(i>0 && dut.shared_mem[12+i]!==2) $fatal(1,"missing worker reply");
        end
+       if(model.reads<12 || model.writes<8) $fatal(1,"missing DDR history");
+       $display("PASS DDR reads=%d writes=%d",model.reads,model.writes);
        $display("PASS FreeRTOS four schedulers and two queue jobs");
        $finish;
      end

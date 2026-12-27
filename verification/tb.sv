@@ -19,9 +19,9 @@ module tb;
  wire tx;
  logic rx=1;
  wire [31:0] expansion_oe;
- soc #(.IMAGE("classic.hex"),.DIV(651)) demo(clk,reset,lfsr[0],leds,rx,tx,32'hffffffff,,expansion_oe,,,);
+ soc #(.IMAGE("classic.hex"),.DIV(651)) demo(clk,reset,lfsr[0],leds,rx,tx,32'hffffffff,,expansion_oe,,,,,35'b0);
  always @(posedge clk) if(!reset && expansion_oe!==0) $fatal(1,"unexpected FEP driver");
- soc #(.IMAGE("test.hex")) checks(clk,reset,lfsr[1],check_leds,1'b1,,32'hffffffff,,,,,);
+ soc #(.IMAGE("test.hex")) checks(clk,reset,lfsr[1],check_leds,1'b1,,32'hffffffff,,,,,,,35'b0);
  // Drive '?' once. Decode physical TX independently at 115200, 8N1.
  localparam BITTIME=8681;
  logic [9:0] query={1'b1,8'h3f,1'b0};

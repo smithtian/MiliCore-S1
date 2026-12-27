@@ -12,6 +12,13 @@ if {![file exists $project]} {
     close_project
 }
 open_project $project
+set mig [file join $root build ddr_ip ddr_ip.srcs sources_1 ip ddr_mig ddr_mig.xci]
+if {![file exists $mig]} {error "Generate MIG first using scripts/mig.tcl from build/"}
+foreach src [list $root/rtl/ddr_bridge.sv $mig] {
+    if {![llength [get_files -quiet [file tail $src]]]} {add_files -norecurse $src}
+}
+update_compile_order -fileset sources_1
+set_property STEPS.ROUTE_DESIGN.TCL.POST [file join $root scripts ddr_cdc.tcl] [get_runs impl_1]
 puts "CHECK [get_property PART [current_project]] [get_property TOP [get_filesets sources_1]]"
 foreach f [get_files] {puts "SOURCE $f [get_property FILE_TYPE $f]"}
 close_project

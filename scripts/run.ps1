@@ -25,6 +25,8 @@ try {
   }
   if ($Implement) {
     Set-Location build
+    & C:/Xilinx/Vivado/2021.1/bin/vivado.bat -mode batch -source ../scripts/mig.tcl
+    if ($LASTEXITCODE) {throw 'MIG generation failed'}
     & C:/Xilinx/Vivado/2021.1/bin/vivado.bat -mode batch -source ../scripts/build.tcl
     if ($LASTEXITCODE) {throw 'implementation failed'}
   }

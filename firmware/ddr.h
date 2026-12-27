@@ -1,0 +1,11 @@
+#pragma once
+#include "milicore.h"
+#define DDR_BASE 0x40000000u
+#define DDR_BYTES 0x10000000u
+#define DDR_STATUS REG(0x20004620u)
+#define DDR_SHARED __attribute__((section(".ddr"),aligned(16)))
+// Shared across all harts. No initialization on reset and no AMOs here.
+static inline volatile u32 *ddr_word(u32 offset) {
+    if ((offset&3) || offset>=DDR_BYTES) return (volatile u32 *)0;
+    return (volatile u32 *)(DDR_BASE+offset);
+}

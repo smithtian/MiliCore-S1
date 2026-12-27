@@ -2,6 +2,11 @@
 #include "task.h"
 #include "queue.h"
 #include "io.h"
+#include "ddr.h"
+
+#define USE_DDR REG(0x10000040u)
+static volatile u32 history[65536][4] DDR_SHARED;
+static inline unsigned row(u32 n) { return (n*40503u)&65535; }
 
 #define REQUEST REG(0x10000000u)
 #define RESULT(h) REG(0x10000010u+4*(h))
@@ -44,7 +49,10 @@ static void worker(void *arg) {
             ACK=bit;
             BARRIER();
             u32 n=REQUEST;
-            RESULT(h)=compute(h,n);
+            if(USE_DDR) {
+                configASSERT(history[row(n)][0]==n);
+                history[row(n)][h]=compute(h,n);
+            } else RESULT(h)=compute(h,n);
             STAMP(h)=xTaskGetTickCount();
             BARRIER();
             DONE(h)=n;
@@ -66,6 +74,7 @@ static void consumer(void *arg) {
         u32 n;
         configASSERT(xQueueReceive(jobs,&n,100)==pdPASS);
         configASSERT(n==expected);
+        if(USE_DDR) history[row(n)][0]=n;
         REQUEST=n;
         send(14);
         TickType_t start=xTaskGetTickCount();
@@ -75,7 +84,8 @@ static void consumer(void *arg) {
                 vTaskDelay(1);
             }
             BARRIER();
-            configASSERT(RESULT(h)==compute(h,n) && STAMP(h)!=last[h]);
+            u32 value=USE_DDR?history[row(n)][h]:RESULT(h);
+            configASSERT(value==compute(h,n) && STAMP(h)!=last[h]);
             last[h]=STAMP(h);
         }
         if(n==2) {
@@ -86,6 +96,7 @@ static void consumer(void *arg) {
         if(n%25==0) { if(n%50) SET=1; else CLR=1; }
         if(n%50==0) { if(n%100) SET=2; else CLR=2; }
         int ch=getch_nowait();
+        if(ch=='d') printf("DDR status=%u active=%u jobs=%u\r\n",DDR_STATUS,USE_DDR,n);
         if(ch=='w' || ch=='!') {
             IO_WDT_SET(CLOCK_HZ/100);
             for(;;) {}
@@ -108,7 +119,9 @@ int main(unsigned h) {
         configASSERT(jobs);
         create(1,producer,"producer");
         create(2,consumer,"consumer");
-        printf("MiliCore-S1 v0.9 FreeRTOS " tskKERNEL_VERSION_NUMBER " WDT=%u\r\n",IO_WDT_CAUSE);
+        printf("MiliCore-S1 v1.0 FreeRTOS " tskKERNEL_VERSION_NUMBER " WDT=%u\r\n",IO_WDT_CAUSE);
+        USE_DDR=DDR_STATUS&1;
+        printf(USE_DDR?"DDR3 READY 256MiB history=1MiB\r\n":"DDR3 OFFLINE BRAM fallback\r\n");
     } else create(1,worker,"worker");
     vTaskStartScheduler();
     panic(__LINE__);
