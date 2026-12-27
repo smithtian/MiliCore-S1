@@ -1,7 +1,12 @@
-"""Build the default four-hart FreeRTOS image using the unmodified upstream port."""
+"""Build the AMP image or a standalone --smp MC08 package."""
+import argparse
 from pathlib import Path
 import subprocess as sp
 import os
+
+parser=argparse.ArgumentParser()
+parser.add_argument("--smp",action="store_true")
+smp=parser.parse_args().smp
 
 root = Path(__file__).resolve().parents[1]
 os.chdir(root)
@@ -16,14 +21,22 @@ sp.run(['git','diff','--exit-code','HEAD'],cwd=kernel,check=True)
 port = kernel/'portable/GCC/RISC-V'
 ext = port/'chip_specific_extensions/RISCV_MTIME_CLINT_no_extensions'
 zig = Path('build/tools/ziglang/zig.exe')
+name='smp' if smp else 'app'
+sources=([
+    '-Wl,-T,firmware/smp/link.ld','-Ifirmware/smp',
+    'firmware/smp/context.S','firmware/smp/port.c','firmware/smp/app.c',
+    kernel/'portable/MemMang/heap_4.c'
+] if smp else [
+    '-Wl,-T,firmware/rtos/link.ld',f'-I{port}',f'-I{ext}',
+    'firmware/start.S','-DRESTORE_DATA','firmware/rtos/app.c',port/'port.c',port/'portASM.S'
+])
 sp.run([zig,'cc','-target','riscv32-freestanding-none','-mcpu=baseline_rv32+m+a-c',
         '-Oz','-nostdlib','-ffreestanding','-fno-stack-protector','-fno-builtin',
         '-ffunction-sections','-fdata-sections','-Wl,--gc-sections',
-        '-Wl,-T,firmware/rtos/link.ld','-Ifirmware/rtos','-Ifirmware',
-        f'-I{kernel}/include',f'-I{port}',f'-I{ext}',
-        'firmware/start.S','-DRESTORE_DATA','firmware/sdk.c','firmware/rtos/string.c',
-        'firmware/rtos/app.c',kernel/'tasks.c',kernel/'queue.c',kernel/'list.c',
-        port/'port.c',port/'portASM.S','-o','build/app.elf'],check=True)
-sp.run([zig,'objcopy','-O','binary','build/app.elf','build/app.bin'],check=True)
+        *sources,'-Ifirmware/rtos','-Ifirmware',f'-I{kernel}/include',
+        'firmware/sdk.c','firmware/rtos/string.c',
+        kernel/'tasks.c',kernel/'queue.c',kernel/'list.c',
+        '-o',f'build/{name}.elf'],check=True)
+sp.run([zig,'objcopy','-O','binary',f'build/{name}.elf',f'build/{name}.bin'],check=True)
 from images import write_package
-write_package('app')
+write_package(name)

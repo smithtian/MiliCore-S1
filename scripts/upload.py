@@ -53,6 +53,7 @@ def main():
     parser.add_argument('--port',required=True,help='J3, e.g. COM4')
     group=parser.add_mutually_exclusive_group()
     group.add_argument('--image',type=Path,help='Use an existing .mci file instead of compiling FreeRTOS')
+    group.add_argument('--amp',action='store_true',help='Build the legacy v1.0 AMP application instead of SMP')
     group.add_argument('--hello',action='store_true',help='Build the standalone UART example')
     parser.add_argument('--manual',action='store_true',help='Wait for KEY1 instead of sending !')
     parser.add_argument('--ram',action='store_true',help='Temporary boot without writing Flash')
@@ -65,8 +66,10 @@ def main():
     path=args.image
     if path is None:
         cmd=['scripts/boot.py','--hello'] if args.hello else ['scripts/rtos.py']
+        if not args.hello and not args.amp:
+            cmd.append('--smp')
         subprocess.run([sys.executable,*cmd],cwd=ROOT,check=True)
-        path=ROOT/'build'/('hello.mci' if args.hello else 'app.mci')
+        path=ROOT/'build'/('hello.mci' if args.hello else 'app.mci' if args.amp else 'smp.mci')
     image=path.read_bytes()
     if package(image[12:])!=image:
         raise ValueError('Invalid MC08 header, length or CRC32')

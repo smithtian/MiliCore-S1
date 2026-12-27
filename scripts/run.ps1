@@ -22,6 +22,7 @@ try {
     python scripts/boot.py
     if ($LASTEXITCODE) {throw 'Bootloader build failed'}
     & ./scripts/rtos_sim.ps1
+    & ./scripts/smp_sim.ps1
   }
   if ($Implement) {
     Set-Location build

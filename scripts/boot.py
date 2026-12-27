@@ -7,6 +7,7 @@ from images import combine,write_package
 
 parser=argparse.ArgumentParser()
 examples=parser.add_mutually_exclusive_group()
+examples.add_argument('--smp',action='store_true')
 examples.add_argument('--hello',action='store_true')
 examples.add_argument('--ddr-test',action='store_true')
 args=parser.parse_args()
@@ -24,4 +25,5 @@ sp.run([zig,'objcopy','-O','binary',f'build/{name}.elf',f'build/{name}.bin'],che
 if name!='boot':
     write_package(name)
 else:
-    combine()
+    if args.smp: combine('smp','build/smp.hex')
+    else: combine()
