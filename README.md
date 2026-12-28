@@ -1,4 +1,6 @@
-# MiliCore-S1 v1.3 · 四核 FreeRTOS SMP 与 DDR3 原生接口
+# MiliCore-S1 v1.4 · 四核 FreeRTOS SMP 与 DDR3 紧凑内存布局
+
+**v1.4 离线验证** 默认配置将 BRAM 使用率从 96% 降至 64%，DDR3 末尾 64 KiB 留给各核私有窗口。裸机和 FreeRTOS SMP 已通过仿真，固件版本字符串仍为 v1.2。见 [内存布局、裸机、RTOS 与调试说明](memory-v1.4.md)。
 
 米联客 MA703FA35T（xc7a35tfgg484-2），四核自研 RV32IMA，75 MHz。默认应用从 0x40000000 执行，四核各有 8 KiB 指令缓存，共用一个 FreeRTOS V11.1.0 SMP 内核、1 kHz 时钟和 512 KiB 堆。串口下载上限为 1,048,320 字节。
 
@@ -12,7 +14,7 @@
 
 四核可以读写 0x40000000～0x4FFFFFFF 的 256 MiB 共享数据内存。v1.0 AMP 示例用 1 MiB 记录每批任务的输入和三核计算结果。发送单字符 d，返回 DDR status=1 active=1 和当前批次说明已校准且应用正在访问 DDR。详细用法见 [DDR3 开发指南](ddr-v1.0.md)、[C 接口](firmware/ddr.h) 和 [MIG 原生接口桥](rtl/ddr_bridge.sv)。
 
-v0.9 板卡升级请先更新 FPGA 启动配置，再下载新应用。旧版硬件没有 DDR 寄存器，无法直接运行新版应用。升级 FPGA 后若先看到旧应用，这是引导器优先加载已保存的 A/B 槽。串口命令和 MC08 / MC09 协议标志保持兼容。MC08 仍从 BRAM 取指。MC12 预留最低 1 MiB DDR 给程序，应用的 .ddr 区改从 0x40100000 开始。
+v0.9 板卡升级请先更新 FPGA 启动配置，再下载新应用。旧版硬件没有 DDR 寄存器，无法直接运行新版应用。升级 FPGA 后若先看到旧应用，这是引导器优先加载已保存的 A/B 槽。串口命令和 MC08 / MC09 协议标志保持兼容。MC08 超过 8 KiB 或使用私有扩展区时需要 DDR3 就绪。MC12 预留最低 1 MiB DDR 给程序，应用的 .ddr 区改从 0x40100000 开始。
 
 ## 通过串口更新应用
 
@@ -45,9 +47,9 @@ python scripts/upload.py --port COM4 --manual
 
 ## v1.0 AMP 兼容模式的运行与观察
 
-使用 python scripts/upload.py --port COM4 --amp --ram 临时运行下述旧版。FPGA 配置内的 BRAM 后备镜像仍保留 AMP，Flash 中有效的应用优先。
+使用 python scripts/upload.py --port COM4 --amp --ram 临时运行下述旧版。v1.4 默认内置 MC12 引导器，旧配置保留 AMP，Flash 中有效的应用优先。
 
-上电后，FPGA 从配置 Flash 加载 SoC，然后 Bootloader 把应用复制到四份私有 BRAM。串口使用 J3 CP210x、115200 8N1、无流控。按 KEY1 重新启动。
+上电后，FPGA 从配置 Flash 加载 SoC，然后 Bootloader 把旧版 AMP 应用复制到四份私有地址空间。串口使用 J3 CP210x、115200 8N1、无流控。按 KEY1 重新启动。
 
 引导器等待约 750 ms，再验证并启动应用。以下示例从 A 区启动。MC09 B 表示从 B 区启动，没有分区行表示使用 BRAM 当前镜像。收到以下最后一行表示四个核都通过抢占检查，并完成两轮有序任务。看门狗复位时 WDT=1，KEY1 或重新配置后清零。
 
@@ -84,9 +86,9 @@ PASS FreeRTOS AMP=4 preempt=4 queue=OK
 ./scripts/run.ps1 -Implement
 ~~~
 
-第一条依次执行外设、裸机、Bootloader、QSPI、DDR 桥和 FreeRTOS 六组 XSim 测试。第二条完成同样的回归后再用 scripts/mig.tcl 生成并综合 MIG IP，完成 SoC 综合、布局布线并生成 build/board.bit。两条命令均不会自动下载硬件。每次实现后复核 build/timing.rpt 和本次 Vivado 退出状态，避免使用上次留下的比特流。
+第一条依次执行外设、裸机、Bootloader、QSPI、DDR 桥、FreeRTOS、紧凑内存及 DDR 启动等 XSim 测试。第二条完成同样的回归后再用 scripts/mig.tcl 生成并综合 MIG IP，完成 SoC 综合、布局布线并生成 build/board.bit。两条命令均不会自动下载硬件。每次实现后复核 build/timing.rpt 和本次 Vivado 退出状态，避免使用上次留下的比特流。
 
-若要更新 FPGA 配置内置的默认程序，依次运行 python scripts/rtos.py、python scripts/boot.py 和 ./scripts/rtos_sim.ps1，重新实现后下载。普通应用开发只用 upload.py。完成 -Implement 后可在 build 目录执行以下命令生成或更新图形工程，随后打开 vivado/MiliCore.xpr。已有工程请确保综合使用更新后的 demo.hex。
+若要更新 FPGA 配置内置的默认程序，依次运行 python scripts/boot.py --stage2、python scripts/boot.py --compact 和 ./scripts/compact_sim.ps1，重新实现后下载。普通应用开发只用 upload.py。完成 -Implement 后可在 build 目录执行以下命令生成或更新图形工程，随后打开 vivado/MiliCore.xpr。已有工程请确认默认配置使用 COMPACT=1 和 compact.hex，-LegacyRam 对应 COMPACT=0 和 demo.hex。
 
 ~~~powershell
 & C:/Xilinx/Vivado/2021.1/bin/vivado.bat -mode batch -source ../scripts/create_project.tcl

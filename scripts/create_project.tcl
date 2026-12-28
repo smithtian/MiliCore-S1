@@ -17,6 +17,15 @@ if {![file exists $mig]} {error "Generate MIG first using scripts/mig.tcl from b
 foreach src [list $root/rtl/ddr_bridge.sv $mig] {
     if {![llength [get_files -quiet [file tail $src]]]} {add_files -norecurse $src}
 }
+if {[file exists $root/build/compact.hex]} {
+    if {![llength [get_files -quiet compact.hex]]} {
+        add_files -norecurse $root/build/compact.hex
+    }
+    set_property file_type {Memory Initialization Files} [get_files compact.hex]
+}
+set compact [expr {[lsearch -exact $argv -legacy] < 0}]
+if {$compact && ![file exists $root/build/compact.hex]} {error "Build compact.hex first"}
+set_property generic COMPACT=$compact [get_filesets sources_1]
 update_compile_order -fileset sources_1
 set_property STEPS.ROUTE_DESIGN.TCL.POST [file join $root scripts ddr_cdc.tcl] [get_runs impl_1]
 puts "CHECK [get_property PART [current_project]] [get_property TOP [get_filesets sources_1]]"

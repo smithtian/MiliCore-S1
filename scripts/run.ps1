@@ -1,4 +1,4 @@
-param([switch]$Implement,[switch]$BareMetal)
+param([switch]$Implement,[switch]$BareMetal,[switch]$LegacyRam)
 $ErrorActionPreference='Stop'
 Push-Location "$PSScriptRoot/.."
 try {
@@ -24,16 +24,17 @@ try {
     & ./scripts/rtos_sim.ps1
     & ./scripts/smp_sim.ps1
     & ./scripts/bench_sim.ps1
-    python scripts/boot.py --stage2
-    if ($LASTEXITCODE) {throw 'MC12 loader build failed'}
-    python scripts/rtos.py --ddr
-    if ($LASTEXITCODE) {throw 'DDR application build failed'}
+    & ./scripts/compact_sim.ps1
+    & ./scripts/smp_sim.ps1 -BareDemo
+    & ./scripts/smp_sim.ps1 -DdrBoot
   }
   if ($Implement) {
     Set-Location build
     & C:/Xilinx/Vivado/2021.1/bin/vivado.bat -mode batch -source ../scripts/mig.tcl
     if ($LASTEXITCODE) {throw 'MIG generation failed'}
-    & C:/Xilinx/Vivado/2021.1/bin/vivado.bat -mode batch -source ../scripts/build.tcl
+    $opts=@()
+    if ($BareMetal -or $LegacyRam) { $opts=@('-tclargs','-legacy') }
+    & C:/Xilinx/Vivado/2021.1/bin/vivado.bat -mode batch -source ../scripts/build.tcl @opts
     if ($LASTEXITCODE) {throw 'implementation failed'}
   }
 } finally {Pop-Location}

@@ -2,6 +2,11 @@
 .global _start
 _start:
   lui sp,8
+#ifdef SINGLE_HART
+  // Only the primary initializes shared .data/.bss and calls main.
+  csrr t0,mhartid
+  bnez t0,1f
+#endif
 #ifdef RESTORE_DATA
   la t0,__data_load
   la t1,__data_start

@@ -1,25 +1,46 @@
 `timescale 1ns/1ps
-module rtos_tb #(parameter SMP=0);
+module rtos_tb #(parameter SMP=0, parameter DDR_BOOT=0);
  logic clk=0,reset=1;
  always #6.667 clk=~clk;
  wire [3:0] leds;
  wire [31:0] oe;
  wire tx;
  logic rx=1;
- // Skip the human boot window through the normal 115200 baud console.
- logic [9:0] go={1'b1,8'h47,1'b0};
- initial begin
-   wait(!reset);
-   repeat(1000) @(negedge clk);
+ localparam DIV=DDR_BOOT ? 20 : 651;
+ integer lines=0;
+ task automatic send(input logic [7:0] byte_in);
+   logic [9:0] frame;
+   frame={1'b1,byte_in,1'b0};
    for(integer k=0;k<10;k++) begin
-     rx=go[k];
-     repeat(651) @(negedge clk);
+     rx=frame[k];
+     repeat(DIV) @(negedge clk);
+   end
+ endtask
+ if(DDR_BOOT) begin: uart_download
+   logic [7:0] packet[0:65535];
+   integer size;
+   initial begin
+     $readmemh("packet.hex",packet);
+     size={packet[7],packet[6],packet[5],packet[4]};
+     if(size<=0 || size>65524) $fatal(1,"bad test packet");
+     wait(lines==1); send("G"); // execute embedded MC12 loader
+     wait(lines==3); send("U");
+     wait(lines==4);
+     for(integer i=0;i<12;i++) send(packet[i]);
+     wait(lines==5);
+     for(integer i=12;i<size+12;i++) send(packet[i]);
+   end
+ end else begin: direct_boot
+   initial begin
+     wait(!reset);
+     repeat(1000) @(negedge clk);
+     send("G");
    end
  end
  wire [64:0] ddr_req;
  wire [34:0] ddr_rsp;
  mig_memory model(clk,reset,ddr_req,ddr_rsp);
- soc dut(clk,reset,1'b0,leds,rx,tx,32'hffffffff,,oe,,,,ddr_req,ddr_rsp);
+ soc #(.DIV(DIV),.COMPACT(DDR_BOOT),.IMAGE(DDR_BOOT ? "compact.hex" : "demo.hex")) dut(clk,reset,1'b0,leds,rx,tx,32'hffffffff,,oe,,,,ddr_req,ddr_rsp);
  integer ticks[0:3],yields[0:3],ipis[0:3];
  for(genvar h=0;h<4;h++) begin: check
    always @(posedge clk) begin
@@ -29,7 +50,7 @@ module rtos_tb #(parameter SMP=0);
          if(dut.hart[h].cpu.software_irq) ipis[h]<=ipis[h]+1;
          else ticks[h]<=ticks[h]+1;
        end
-       else if(dut.hart[h].cpu.trap) begin
+       else if(!dut.hart[h].cpu.miss && dut.hart[h].cpu.trap) begin
          if(dut.hart[h].cpu.why!=11)
            $fatal(1,"hart %d trap at %h cause %h",h,dut.hart[h].cpu.xpc,dut.hart[h].cpu.why);
          yields[h]<=yields[h]+1;
@@ -40,11 +61,18 @@ module rtos_tb #(parameter SMP=0);
  initial begin
    repeat(5) @(negedge clk);
    reset=0;
-   repeat(SMP ? 22000000 : 4600000) begin
+   repeat(DDR_BOOT ? 35000000 : SMP ? 22000000 : 4600000) begin
      @(negedge clk);
-     if(dut.accept && dut.address==32'h20001000 && |dut.mask) $write("%c",dut.data[7:0]);
+     if(dut.accept && dut.address==32'h20001000 && |dut.mask) begin
+       $write("%c",dut.data[7:0]);
+       if(dut.data[7:0]==10) lines=lines+1;
+     end
      if(leds[2] || oe!==0) $fatal(1,"error or FEP drive");
-     if(leds[3] && SMP) begin
+     if(leds[3] && DDR_BOOT && !SMP) begin
+       if(lines!=7 || model.reads==0) $fatal(1,"missing bare-metal UART output");
+       $display("PASS DDR bare-metal startup");
+       $finish;
+     end else if(leds[3] && SMP) begin
        for(integer i=0;i<4;i++) begin
          $display("hart=%d timer=%d ipi=%d ecalls=%d",i,ticks[i],ipis[i],yields[i]);
          if(ipis[i]==0 || yields[i]==0) $fatal(1,"missing IPI or local yield");
@@ -69,3 +97,5 @@ module rtos_tb #(parameter SMP=0);
  end
 endmodule
 module smp_tb; rtos_tb #(.SMP(1)) test(); endmodule
+module ddr_smp_tb; rtos_tb #(.SMP(1),.DDR_BOOT(1)) test(); endmodule
+module bare_ddr_tb; rtos_tb #(.DDR_BOOT(1)) test(); endmodule

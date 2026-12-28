@@ -13,5 +13,5 @@ SECTIONS {
  .ddr 0x40000000 (NOLOAD) : AT(0x40000000) {
    KEEP(*(.ddr .ddr.*)) . = ALIGN(16);
  }
- ASSERT(SIZEOF(.ddr)<=0x10000000, "DDR3 overflow")
+ ASSERT(SIZEOF(.ddr)<=0x0fff0000, "DDR3 overflow")
 }

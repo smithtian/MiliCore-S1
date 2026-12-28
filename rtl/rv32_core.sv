@@ -1,6 +1,6 @@
 // IF: synchronous instruction RAM, EX: decode/execute, WB: blocking data port.
 // Hold fetch address pipeline and RAM output when the WB transaction stalls.
-module rv32_core #(parameter integer HART=0)(
+module rv32_core #(parameter integer HART=0,parameter bit COMPACT=0)(
  input logic clk, reset,
  output logic fetch, output logic [31:0] pc, input logic [31:0] imem,
  output logic req, output logic [31:0] addr, wdata, output logic [3:0] strb,
@@ -42,13 +42,16 @@ module rv32_core #(parameter integer HART=0)(
  // Per-hart 8 KiB direct-mapped I-cache. The same blocking WB port
  // refills eight words. No speculative bus transactions on a wrong path.
  (* ram_style="block" *) logic [31:0] ic_data[0:2047];
- (* ram_style="distributed" *) logic [15:0] ic_tags[0:255];
+ (* ram_style="distributed" *) logic [16:0] ic_tags[0:255];
  logic [31:0] ic_word;
- logic [15:0] ic_tag;
+ logic [16:0] ic_tag;
  logic [8:0] scrub;
  logic filling,miss;
  wire external_pc=xpc[31:28]==4;
- wire external_ip=ip[31:28]==4;
+ // Keep logical PCs for branches and fault reports. Bit 30 in the tag
+ // distinguishes a private refill from DDR code at the same low offset.
+ wire private_ip=COMPACT && ip[31:15]==0 && (ip[14] ^ (&ip[13:12]));
+ wire external_ip=ip[31:28]==4 || private_ip;
  wire flush=scrub[8];
  wire advance=!flush && (!req || ready);
  wire refill=filling && ready && !fault && !reset;
@@ -60,7 +63,7 @@ module rv32_core #(parameter integer HART=0)(
    if(refill) ic_data[addr[12:2]]<=rdata;
    // The first beat invalidates the victim even if a later beat fails.
    if(flush) ic_tags[scrub[7:0]]<=0;
-   else if(refill) ic_tags[addr[12:5]]<={&addr[4:2],addr[27:13]};
+   else if(refill) ic_tags[addr[12:5]]<={&addr[4:2],addr[30],addr[27:13]};
  end
  wire dtrap=req && ready && fault;
  wire writeback=wb && we && rd!=0 && advance && !dtrap && !reset;
@@ -239,7 +242,7 @@ module rv32_core #(parameter integer HART=0)(
     wb<=0; req<=0;
    end else if(advance) begin
     prefetched<=1; ip<=pc; pc<=pc+4;
-    miss<=external_ip && ic_tag!={1'b1,ip[27:13]};
+    miss<=external_ip && ic_tag!={1'b1,ip[30],ip[27:13]};
     insn<=external_ip ? ic_word : imem; ex<=prefetched; xpc<=ip;
     wb<=ex; wpc<=xpc; we<=wr; rd<=insn[11:7]; result<=y;
     req<=ex && mem; addr<=ea; width<=f;

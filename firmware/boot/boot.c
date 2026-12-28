@@ -1,4 +1,4 @@
-#include "milicore.h"
+#include "ddr.h"
 
 // The first 4 KiB of each private RAM contain code, boot stack and metadata.
 #define APP ((volatile u32 *)0x1000u)
@@ -12,7 +12,15 @@
 enum { VERIFY=1, INSTALL, RUN };
 
 #include "transport.h"
-static int valid(u32 n) { return n>=4 && n<=0x6000 && !(n&3); }
+#ifdef COMPACT
+__attribute__((noinline))
+#endif
+static int valid(u32 n) {
+#ifdef COMPACT
+    if(n>0x2000 && DDR_STATUS!=1) return 0;
+#endif
+    return n>=4 && n<=0x6000 && !(n&3);
+}
 #include "flash.h"
 static int local(u32 mode) {
     u32 n=SIZE,crc=CRC;

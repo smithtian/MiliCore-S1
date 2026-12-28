@@ -1,7 +1,7 @@
-module local_ram #(parameter IMAGE="demo.hex")(
- input logic clk,fetch,en, input logic [12:0] ia,da,
+module local_ram #(parameter IMAGE="demo.hex", parameter integer AW=13)(
+ input logic clk,fetch,en, input logic [AW-1:0] ia,da,
  input logic [3:0] be, input logic [31:0] wd, output logic [31:0] iq,dq);
- (* ram_style="block" *) logic [31:0] ram[0:8191];
+ (* ram_style="block" *) logic [31:0] ram[0:(1<<AW)-1];
  initial $readmemh(IMAGE,ram);
  always @(posedge clk) if(fetch) iq<=ram[ia];
  always @(posedge clk) if(en) begin
@@ -11,7 +11,7 @@ module local_ram #(parameter IMAGE="demo.hex")(
 endmodule
 
 `include "flash.svh"
-module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651)(
+module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651, parameter bit COMPACT=0)(
  input logic clk, cold_reset, pause_bus, output logic [3:0] leds,
  input wire rx, output wire tx,input wire [31:0] pins,
  output wire [31:0] drive,enable, inout wire [3:0] flash_dq, output wire flash_cs,flash_clk,
@@ -51,7 +51,11 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651)(
  end
  wire [31:0] address=addr[sel], data=wd[sel];
  wire [3:0] mask=be[sel];
- wire ddr_hit=address[31:28]==4'h4;
+ // Compact mode retains 0x0000..2fff and 0x7000..7fff locally.
+ // Four disjoint 16 KiB windows at the top of DDR back the middle pages.
+ wire [N-1:0] spill;
+ wire ddr_hit=address[31:28]==4'h4 || spill[sel];
+ wire [27:0] ddr_address=spill[sel] ? {12'hfff,sel,address[13:0]} : address[27:0];
  wire ddr_ok=ddr_rsp[34] && !ddr_timeout;
  wire shared_hit=address[31:15]==17'h2000;
  logic [63:0] mtime,cmp[0:N-1];
@@ -140,7 +144,7 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651)(
        if(ddr_hit) begin
          if(ddr_ok) begin
            busy<=0; ddr_wait<=1; ddr_age<=0;
-           ddr_payload<={mask,data,address[27:0]};
+           ddr_payload<={mask,data,ddr_address};
          end else err<=1;
        end else if(io_region) begin
          reply<=io_result; err<=io_error;
@@ -180,7 +184,9 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651)(
    wire fetch;
    logic done,valid_q,error_q;
    logic [31:0] response;
-   assign ext[h]=req[h] && !valid_q && addr[h]>=32768;
+   localparam AW=COMPACT ? 12 : 13;
+   assign spill[h]=COMPACT && addr[h][31:15]==0 && (addr[h][14] ^ (&addr[h][13:12]));
+   assign ext[h]=req[h] && !valid_q && (addr[h]>=32768 || spill[h]);
    wire en=req[h] && !valid_q && !ext[h] && !done && !reset;
    // A local store completes at the BRAM write edge; it has no read response.
    wire local_store=en && |be[h];
@@ -192,13 +198,13 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651)(
    end
    assign ready[h]=valid_q || local_store;
    assign fault[h]=valid_q && error_q;
-   local_ram #(.IMAGE(IMAGE)) ram(clk,fetch,en,pc[14:2],addr[h][14:2],be[h],wd[h],iq,dq);
-   rv32_core #(.HART(h)) cpu(clk,reset,fetch,pc,iq,req[h],addr[h],wd[h],be[h],
+   local_ram #(.IMAGE(IMAGE),.AW(AW)) ram(clk,fetch,en,pc[AW+1:2],addr[h][AW+1:2],be[h],wd[h],iq,dq);
+   rv32_core #(.HART(h),.COMPACT(COMPACT)) cpu(clk,reset,fetch,pc,iq,req[h],addr[h],wd[h],be[h],
      ready[h],fault[h],response,pending[h],timer_irq[h],meip[h],atomic_op[h]);
  end
 endmodule
 
-module board(input wire I_sysclk,I_rstn, input wire uart_rx, output wire uart_tx,
+module board #(parameter bit COMPACT=1)(input wire I_sysclk,I_rstn, input wire uart_rx, output wire uart_tx,
              output wire [3:0] O_led,inout wire [31:0] fep,
              inout wire [3:0] flash_dq, output wire flash_cs,
              output wire [13:0] ddr3_addr, output wire [2:0] ddr3_ba,
@@ -255,7 +261,7 @@ module board(input wire I_sysclk,I_rstn, input wire uart_rx, output wire uart_tx
  assign ddr_rsp=0;
 `endif
  always_ff @(posedge clk) sync<={sync[1:0],!I_rstn || !locked};
- soc #(.DIV(651)) dut(clk,sync[2],1'b0,O_led,uart_rx,uart_tx,fep,drive,enable,flash_dq,flash_cs,flash_clk,ddr_req,ddr_rsp);
+ soc #(.DIV(651),.COMPACT(COMPACT),.IMAGE(COMPACT ? "compact.hex" : "demo.hex")) dut(clk,sync[2],1'b0,O_led,uart_rx,uart_tx,fep,drive,enable,flash_dq,flash_cs,flash_clk,ddr_req,ddr_rsp);
 endmodule
 // Single-byte receiver. Reading DATA clears sticky errors. Keep the oldest
 // unread byte on overrun. A simultaneous read and arrival takes the new byte.
