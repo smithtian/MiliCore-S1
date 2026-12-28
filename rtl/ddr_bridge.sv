@@ -4,17 +4,16 @@ module ddr_bridge(
  input wire clk,cold_reset,valid,input wire [63:0] payload,
  output wire online,done,failed,output wire [31:0] result,
  input wire ui,rst,calibrated,
- output logic [27:0] line_addr,output logic [127:0] wdata,
- output logic [15:0] wstrb,output logic awvalid,wvalid,arvalid,
- input wire awready,wready,arready,output wire bready,rready,
- input wire bvalid,rvalid,rlast,input wire [1:0] bresp,rresp,
- input wire [127:0] rdata);
+ output logic [27:0] app_addr,output logic [127:0] wdata,
+ output logic [15:0] wmask,output wire [2:0] cmd,
+ output wire en,wren,input wire ready,wready,
+ input wire rvalid,rend,input wire [127:0] rdata);
  (* ASYNC_REG="TRUE" *) logic [1:0] req_sync,ack_sync,cal_sync;
  logic request,ack;
  logic [63:0] held;
  logic [32:0] response;
  logic [1:0] lane;
- logic active,write;
+ logic active,write,waiting;
  assign online=cal_sync[1];
  assign done=request && ack_sync[1];
  assign failed=response[32];
@@ -31,34 +30,34 @@ module ddr_bridge(
      end
    end
  end
- assign bready=active && write && !awvalid && !wvalid;
- assign rready=active && !write && !arvalid;
+ // One 128-bit native UI beat per BL8 burst on the x16 part.
+ // Issue a write only when command and data FIFOs can take it together.
+ assign cmd=write ? 3'b000 : 3'b001;
+ assign en=active && calibrated && (!write || (ready && wready));
+ assign wren=en && write;
  always_ff @(posedge ui) begin
    if(rst) begin
-     req_sync<=0; ack<=0; active<=0;
-     awvalid<=0; wvalid<=0; arvalid<=0;
+     req_sync<=0; ack<=0; active<=0; waiting<=0;
    end else begin
      req_sync<={req_sync[0],request};
      if(!req_sync[1]) ack<=0;
-     if(req_sync[1] && !ack && !active && calibrated) begin
-       // {byte enables, store data, byte address}. Align AXI to 16 bytes.
-       line_addr<={held[27:4],4'b0};
+     if(req_sync[1] && !ack && !active && !waiting && calibrated) begin
+       // MIG counts x16 words. Align to 16 bytes and select rank zero.
+       app_addr<={1'b0,held[27:4],3'b000};
        lane<=held[3:2];
        wdata<={4{held[59:28]}};
-       wstrb<={12'b0,held[63:60]} << {held[3:2],2'b00};
+       wmask<=~({12'b0,held[63:60]} << {held[3:2],2'b00});
        write<=|held[63:60];
-       awvalid<=|held[63:60]; wvalid<=|held[63:60];
-       arvalid<=!(|held[63:60]); active<=1;
+       active<=1;
      end
-     if(awvalid && awready) awvalid<=0;
-     if(wvalid && wready) wvalid<=0;
-     if(arvalid && arready) arvalid<=0;
-     if(bvalid && bready) begin
-       response<={|bresp,32'b0}; active<=0; ack<=1;
+     if(en && ready) begin
+       active<=0;
+       if(write) begin response<=0; ack<=1; end
+       else waiting<=1;
      end
-     if(rvalid && rready) begin
-       response<={(!rlast || |rresp),rdata[32*lane+:32]};
-       active<=0; ack<=1;
+     if(waiting && rvalid) begin
+       response<={!rend,rdata[32*lane+:32]};
+       waiting<=0; ack<=1;
      end
    end
  end

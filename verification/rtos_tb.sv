@@ -18,7 +18,7 @@ module rtos_tb #(parameter SMP=0);
  end
  wire [64:0] ddr_req;
  wire [34:0] ddr_rsp;
- axi_memory model(clk,reset,ddr_req,ddr_rsp);
+ mig_memory model(clk,reset,ddr_req,ddr_rsp);
  soc dut(clk,reset,1'b0,leds,rx,tx,32'hffffffff,,oe,,,,ddr_req,ddr_rsp);
  integer ticks[0:3],yields[0:3],ipis[0:3];
  for(genvar h=0;h<4;h++) begin: check

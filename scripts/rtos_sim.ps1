@@ -4,7 +4,7 @@ New-Item -ItemType Directory -Force "$PSScriptRoot/../build/rtos_sim" | Out-Null
 Push-Location "$PSScriptRoot/../build/rtos_sim"
 try {
   Copy-Item ../demo.hex . -Force
-  & "$bin/xvlog.bat" -sv -i ../../rtl ../../rtl/rv32_core.sv ../../rtl/soc.sv ../../rtl/ddr_bridge.sv ../../verification/axi_memory.sv ../../verification/ddr_tb.sv ../../verification/rtos_tb.sv ../../verification/boot_tb.sv ../../verification/flash_tb.sv
+  & "$bin/xvlog.bat" -sv -i ../../rtl ../../rtl/rv32_core.sv ../../rtl/soc.sv ../../rtl/ddr_bridge.sv ../../verification/mig_memory.sv ../../verification/ddr_tb.sv ../../verification/rtos_tb.sv ../../verification/boot_tb.sv ../../verification/flash_tb.sv
   if ($LASTEXITCODE) {throw 'RTOS compile failed'}
   & "$bin/xelab.bat" boot_tb -timescale 1ns/1ps -s boot_test
   if ($LASTEXITCODE) {throw 'Boot elaboration failed'}

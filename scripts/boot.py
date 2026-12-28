@@ -11,10 +11,11 @@ examples.add_argument('--smp',action='store_true')
 examples.add_argument('--stage2',action='store_true')
 examples.add_argument('--hello',action='store_true')
 examples.add_argument('--ddr-test',action='store_true')
+examples.add_argument('--ddr-bench',action='store_true')
 args=parser.parse_args()
 os.chdir(Path(__file__).resolve().parents[1])
 zig=Path('build/tools/ziglang/zig.exe')
-name='stage2' if args.stage2 else 'ddr_test' if args.ddr_test else 'hello' if args.hello else 'boot'
+name=next((n for n in ('stage2','ddr_test','ddr_bench','hello') if getattr(args,n)), 'boot')
 ld='rtos' if name!='boot' else 'boot'
 start=['firmware/start.S','-DRESTORE_DATA'] if name!="boot" else ['firmware/boot/start.S']
 sp.run([zig,'cc','-target','riscv32-freestanding-none','-mcpu=baseline_rv32+m+a-c',

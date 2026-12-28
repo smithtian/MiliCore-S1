@@ -17,6 +17,7 @@ phys_opt_design -directive AggressiveExplore
 set_clock_uncertainty -setup 0.000 $cpu_clk
 source ../scripts/ddr_cdc.tcl
 report_utilization -file area.rpt
+report_utilization -hierarchical -hierarchical_depth 5 -file hierarchy.rpt
 report_timing_summary -file timing.rpt
 report_route_status -file route.rpt
 write_checkpoint -force board.dcp

@@ -84,7 +84,18 @@ module rv32_core #(parameter integer HART=0)(
  wire store=op==7'h23;
  wire atom=op==7'h2f;
  wire lr=insn[31:27]==5'b00010;
+ // Share address adders and compare hardware across mutually exclusive ops.
  wire [31:0] ea=atom ? a : a+(store ? simm : imm);
+ wire [31:0] relative=xpc+(op==7'h17 ? upper : op==7'h6f ? jimm : bimm);
+ wire less_u=a<rhs;
+ wire less_s=(a[31]^rhs[31]) ? a[31] : less_u;
+ // A single sign-extended right shifter. Bit reversal turns SLL into SRL.
+ function automatic [31:0] reverse_bits(input logic [31:0] v);
+   for(integer k=0;k<32;k++) reverse_bits[k]=v[31-k];
+ endfunction
+ wire left=f==1;
+ wire signed [32:0] shift_in={(!left && insn[30] && a[31]),left ? reverse_bits(a) : a};
+ wire [31:0] shift_out=shift_in >>> rhs[4:0];
  wire [11:0] csr=insn[31:20];
  wire [31:0] src=f[2] ? {27'b0,rs1} : a;
  logic [31:0] old, updated;
@@ -117,22 +128,22 @@ module rv32_core #(parameter integer HART=0)(
  logic jump, illegal, trap, mem, wr, cw, ret;
  logic [3:0] mask;
  always_comb begin
-   y=0; target=xpc+bimm; jump=0; illegal=0; trap=0; why=0; bad=0;
+   y=0; target=relative; jump=0; illegal=0; trap=0; why=0; bad=0;
    mem=0; wr=1; cw=0; ret=0; mask=0;
    case(op)
     7'h37:y=upper;
-    7'h17:y=xpc+upper;
-    7'h6f:begin jump=1; target=xpc+jimm; y=xpc+4; end
-    7'h67:begin jump=1; target=(a+imm)&32'hfffffffe; y=xpc+4; illegal=f!=0; end
+    7'h17:y=relative;
+    7'h6f:begin jump=1; y=xpc+4; end
+    7'h67:begin jump=1; target=ea&32'hfffffffe; y=xpc+4; illegal=f!=0; end
     7'h63:begin
      wr=0;
      case(f)
       0:jump=a==b;
       1:jump=a!=b;
-      4:jump=$signed(a)<$signed(b);
-      5:jump=$signed(a)>=$signed(b);
-      6:jump=a<b;
-      7:jump=a>=b;
+      4:jump=less_s;
+      5:jump=!less_s;
+      6:jump=less_u;
+      7:jump=!less_u;
       default:illegal=1;
      endcase
     end
@@ -141,11 +152,11 @@ module rv32_core #(parameter integer HART=0)(
        illegal=insn[31:25]!=0 && !(insn[31:25]==7'h20 && (f==5 || (op[5] && f==0)));
      case(f)
       0:y=(op[5] && insn[30]) ? a-b : a+rhs;
-      1:y=a<<rhs[4:0];
-      2:y={31'b0,$signed(a)<$signed(rhs)};
-      3:y={31'b0,a<rhs};
+      1:y=reverse_bits(shift_out);
+      2:y={31'b0,less_s};
+      3:y={31'b0,less_u};
       4:y=a^rhs;
-      5:if(insn[30]) y=$signed(a)>>>rhs[4:0]; else y=a>>rhs[4:0];
+      5:y=shift_out;
       6:y=a|rhs;
       7:y=a&rhs;
      endcase

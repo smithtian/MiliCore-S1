@@ -1,5 +1,7 @@
 # MiliCore-S1 v1.0 DDR3L 外部数据内存
 
+> 本文描述 v1.0 至 v1.2 的 AXI 实现。v1.3 已转为 [MIG 原生接口](optimization-v1.3.md)，CPU 的地址映射保持不变。
+
 ## 接口与地址
 
 MA703FA35T 的 35T 版本只有一颗 x16 DDR3L。参数取自随板 10_ddr_test 工程，对应 XC7A35T FGG484 -2、1.35 V、14 位行地址、10 位列地址和 8 个存储体。MIG 7 Series 4.2 使用 200 MHz 输入、400 MHz 内存时钟、800 MT/s、4:1 模式和 100 MHz、128 位 AXI4 用户接口。板上 50 MHz 时钟先经 BUFG，再由 MMCM 产生 75 MHz 和 200 MHz 两路时钟。
@@ -38,7 +40,7 @@ int prepare_samples(void) {
 
 ## 总线与验证
 
-[桥接模块](rtl/ddr_bridge.sv) 允许一个未完成事务。CPU 侧先锁存数据，跨时钟请求、应答使用双触发器及四阶段握手。写地址和写数据可分别握手，收到 B 响应才完成写操作。读操作等待读响应并按地址选择 32 位字。单次 AXI 传送对齐到 16 字节，通过 WSTRB 支持 8/16/32 位 CPU 写入。没有缓存、突发合并或多笔并发请求。访问 DDR 时共享总线会等待，四核使用轮询仲裁，吞吐量不等于芯片的标称带宽。
+[旧版桥接模块](https://github.com/smithtian/MiliCore-S1/blob/1fb5372/rtl/ddr_bridge.sv) 允许一个未完成事务。CPU 侧先锁存数据，跨时钟请求、应答使用双触发器及四阶段握手。写地址和写数据可分别握手，收到 B 响应才完成写操作。读操作等待读响应并按地址选择 32 位字。单次 AXI 传送对齐到 16 字节，通过 WSTRB 支持 8/16/32 位 CPU 写入。没有缓存、突发合并或多笔并发请求。访问 DDR 时共享总线会等待，四核使用轮询仲裁，吞吐量不等于芯片的标称带宽。
 
 未校准时访问 DDR 会触发访问异常。AXI 返回错误或丢失 RLAST 也会触发异常。请求等待超过 2^20 个 CPU 周期（约 14 ms）会锁存超时并停止接受新的 DDR 请求，建议按 KEY1 重置控制器。看门狗复位只重启 SoC，未重新校准 MIG。
 
@@ -48,7 +50,7 @@ python scripts/ddr_test.py --port COM4
 
 **全容量测试会覆盖 DDR3 中的所有数据并中止当前应用。** 仅在 v1.0 硬件上运行。测试工具通过串口临时加载独立程序，检查地址线、首尾地址、窄写，再让四个核各写 64 MiB，全部写完后交叉验证相邻核写入的区域。成功后临时恢复当前源码构建的 FreeRTOS，不改 Flash。全量遍历只覆盖一种地址相关数据模式，不能替代长期温度、电压或信号完整性测试。
 
-XSim 使用 [AXI 从机模型](verification/axi_memory.sv) 检查跨核访问和通道停顿，使用 [独立桥测试](verification/ddr_tb.sv) 检查校准门控、拆分写握手、16 个字节选通、读通道和错误处理。模型不包含 DDR3 物理层，校准及容量须用实板检查。
+XSim 使用 [v1.2 AXI 从机模型](https://github.com/smithtian/MiliCore-S1/blob/1fb5372/verification/axi_memory.sv) 检查跨核访问和通道停顿，使用 [旧版独立桥测试](https://github.com/smithtian/MiliCore-S1/blob/1fb5372/verification/ddr_tb.sv) 检查校准门控、拆分写握手、16 个字节选通、读通道和错误处理。模型不包含 DDR3 物理层，校准及容量须用实板检查。
 
 ## 硬件构建与时序
 

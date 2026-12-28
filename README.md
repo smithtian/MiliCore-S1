@@ -1,14 +1,16 @@
-# MiliCore-S1 v1.2 · DDR3 程序执行与四核 FreeRTOS SMP
+# MiliCore-S1 v1.3 · 四核 FreeRTOS SMP 与 DDR3 原生接口
 
 米联客 MA703FA35T（xc7a35tfgg484-2），四核自研 RV32IMA，75 MHz。默认应用从 0x40000000 执行，四核各有 8 KiB 指令缓存，共用一个 FreeRTOS V11.1.0 SMP 内核、1 kHz 时钟和 512 KiB 堆。串口下载上限为 1,048,320 字节。
 
-**首次升级需先安装 v1.2 FPGA 配置和二级引导器。** 请阅读 [DDR3 启动和升级指南](ddr-boot-v1.2.md)。安装完成后普通应用更新只需串口。旧版硬件无法从 DDR3 取指。
+**v1.3 硬件优化** 将 LUT 从 18,491 个降至 16,092 个（77.37%），保留 75 MHz、四核和每核 8 KiB 指令缓存。见 [资源对比及测试方法](optimization-v1.3.md)。已有 v1.2 引导器和应用可以继续使用，固件版本字符串仍为 v1.2。
+
+**首次使用 DDR3 取指需安装支持该功能的 FPGA 配置和二级引导器。** 请阅读 [DDR3 启动和升级指南](ddr-boot-v1.2.md)。安装完成后普通应用更新只需串口。旧版硬件无法从 DDR3 取指。
 
 [SMP 调度机制](smp-v1.1.md) · [SMP 示例](firmware/smp/app.c) · [内核配置](firmware/smp/FreeRTOSConfig.h) · [CPU](rtl/rv32_core.sv) · [SoC](rtl/soc.sv) · [外设与引脚](peripherals-v0.6.md) · [裸机与 CoreMark](bare-metal-v0.6.md)
 
 ## DDR3 外部内存
 
-四核可以读写 0x40000000～0x4FFFFFFF 的 256 MiB 共享数据内存。v1.0 AMP 示例用 1 MiB 记录每批任务的输入和三核计算结果。发送单字符 d，返回 DDR status=1 active=1 和当前批次说明已校准且应用正在访问 DDR。详细用法见 [DDR3 开发指南](ddr-v1.0.md)、[C 接口](firmware/ddr.h) 和 [AXI 桥](rtl/ddr_bridge.sv)。
+四核可以读写 0x40000000～0x4FFFFFFF 的 256 MiB 共享数据内存。v1.0 AMP 示例用 1 MiB 记录每批任务的输入和三核计算结果。发送单字符 d，返回 DDR status=1 active=1 和当前批次说明已校准且应用正在访问 DDR。详细用法见 [DDR3 开发指南](ddr-v1.0.md)、[C 接口](firmware/ddr.h) 和 [MIG 原生接口桥](rtl/ddr_bridge.sv)。
 
 v0.9 板卡升级请先更新 FPGA 启动配置，再下载新应用。旧版硬件没有 DDR 寄存器，无法直接运行新版应用。升级 FPGA 后若先看到旧应用，这是引导器优先加载已保存的 A/B 槽。串口命令和 MC08 / MC09 协议标志保持兼容。MC08 仍从 BRAM 取指。MC12 预留最低 1 MiB DDR 给程序，应用的 .ddr 区改从 0x40100000 开始。
 

@@ -9,7 +9,7 @@ try {
   New-Item -ItemType Directory -Force build/smp_sim | Out-Null
   Set-Location build/smp_sim
   Copy-Item ../smp.hex demo.hex -Force
-  & "$bin/xvlog.bat" -sv -i ../../rtl ../../rtl/rv32_core.sv ../../rtl/soc.sv ../../rtl/ddr_bridge.sv ../../verification/axi_memory.sv ../../verification/rtos_tb.sv
+  & "$bin/xvlog.bat" -sv -i ../../rtl ../../rtl/rv32_core.sv ../../rtl/soc.sv ../../rtl/ddr_bridge.sv ../../verification/mig_memory.sv ../../verification/rtos_tb.sv
   if ($LASTEXITCODE) {throw 'SMP compile failed'}
   & "$bin/xelab.bat" smp_tb -timescale 1ns/1ps -s smp_test
   if ($LASTEXITCODE) {throw 'SMP elaboration failed'}

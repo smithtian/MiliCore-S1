@@ -228,15 +228,14 @@ module board(input wire I_sysclk,I_rstn, input wire uart_rx, output wire uart_tx
  BUFG sys_buf(.I(raw),.O(clk));
  BUFG ref_buf(.I(raw200),.O(ref200));
  wire ui,rst,calibrated;
- wire [27:0] line_addr;
+ wire [27:0] app_addr;
  wire [127:0] wdata,rdata;
- wire [15:0] wstrb;
- wire [1:0] bresp,rresp;
- wire awvalid,wvalid,arvalid,awready,wready,arready,bready,rready,bvalid,rvalid,rlast;
+ wire [15:0] wmask;
+ wire [2:0] cmd;
+ wire en,wren,ready,wready,rvalid,rend;
  ddr_bridge bridge(clk,sync[2],ddr_req[64],ddr_req[63:0],
    ddr_rsp[34],ddr_rsp[33],ddr_rsp[32],ddr_rsp[31:0],
-   ui,rst,calibrated,line_addr,wdata,wstrb,awvalid,wvalid,arvalid,
-   awready,wready,arready,bready,rready,bvalid,rvalid,rlast,bresp,rresp,rdata);
+   ui,rst,calibrated,app_addr,wdata,wmask,cmd,en,wren,ready,wready,rvalid,rend,rdata);
  ddr_mig memory(
    .ddr3_addr(ddr3_addr),.ddr3_ba(ddr3_ba),.ddr3_cas_n(ddr3_cas_n),
    .ddr3_ras_n(ddr3_ras_n),.ddr3_we_n(ddr3_we_n),.ddr3_reset_n(ddr3_reset_n),
@@ -244,20 +243,12 @@ module board(input wire I_sysclk,I_rstn, input wire uart_rx, output wire uart_tx
    .ddr3_cs_n(ddr3_cs_n),.ddr3_odt(ddr3_odt),.ddr3_dm(ddr3_dm),
    .ddr3_dq(ddr3_dq),.ddr3_dqs_p(ddr3_dqs_p),.ddr3_dqs_n(ddr3_dqs_n),
    .sys_clk_i(ref200),.sys_rst(locked && I_rstn),.ui_clk(ui),
-   .ui_clk_sync_rst(rst),.aresetn(!rst),.init_calib_complete(calibrated),
+   .ui_clk_sync_rst(rst),.init_calib_complete(calibrated),
    .app_sr_req(1'b0),.app_ref_req(1'b0),.app_zq_req(1'b0),
-   .s_axi_awaddr(line_addr),.s_axi_awid(3'b0),.s_axi_awlen(8'b0),
-   .s_axi_awsize(3'd4),.s_axi_awburst(2'b01),.s_axi_awlock(1'b0),
-   .s_axi_awcache(4'b0),.s_axi_awprot(3'b0),.s_axi_awqos(4'b0),
-   .s_axi_awvalid(awvalid),.s_axi_awready(awready),
-   .s_axi_wdata(wdata),.s_axi_wstrb(wstrb),.s_axi_wlast(1'b1),
-   .s_axi_wvalid(wvalid),.s_axi_wready(wready),.s_axi_bready(bready),
-   .s_axi_bvalid(bvalid),.s_axi_bresp(bresp),
-   .s_axi_araddr(line_addr),.s_axi_arid(3'b0),.s_axi_arlen(8'b0),
-   .s_axi_arsize(3'd4),.s_axi_arburst(2'b01),.s_axi_arlock(1'b0),
-   .s_axi_arcache(4'b0),.s_axi_arprot(3'b0),.s_axi_arqos(4'b0),
-   .s_axi_arvalid(arvalid),.s_axi_arready(arready),.s_axi_rready(rready),
-   .s_axi_rvalid(rvalid),.s_axi_rlast(rlast),.s_axi_rresp(rresp),.s_axi_rdata(rdata));
+   .app_addr(app_addr),.app_cmd(cmd),.app_en(en),.app_rdy(ready),
+   .app_wdf_data(wdata),.app_wdf_mask(wmask),.app_wdf_wren(wren),
+   .app_wdf_end(wren),.app_wdf_rdy(wready),
+   .app_rd_data(rdata),.app_rd_data_valid(rvalid),.app_rd_data_end(rend));
 `else
  assign clk=I_sysclk; // drive board-level RTL simulations with the internal clock
  assign locked=1'b1;
