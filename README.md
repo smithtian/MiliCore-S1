@@ -1,4 +1,6 @@
-# MiliCore-S1 v1.4 · 四核 FreeRTOS SMP 与 DDR3 紧凑内存布局
+# MiliCore-S1 v1.5 · 四核 RISC-V 调试与 FreeRTOS SMP
+
+**v1.5 离线验证** 支持按核暂停、恢复、指令单步、每核一个硬件断点、读写寄存器和 PC。新增自定义 USER1 接口和 [Vivado Tcl 调试操作指南](debug-v1.5.md)。尚未实板验证或接入 GDB。
 
 **v1.4 离线验证** 默认配置将 BRAM 使用率从 96% 降至 64%，DDR3 末尾 64 KiB 留给各核私有窗口。裸机和 FreeRTOS SMP 已通过仿真，固件版本字符串仍为 v1.2。见 [内存布局、裸机、RTOS 与调试说明](memory-v1.4.md)。
 

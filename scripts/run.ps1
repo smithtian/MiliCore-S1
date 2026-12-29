@@ -13,6 +13,7 @@ try {
   python verification/random_alu.py
   if ($LASTEXITCODE) {throw 'ALU vectors failed'}
   & ./scripts/io_sim.ps1
+  & ./scripts/debug_sim.ps1
   & ./scripts/sim.ps1
   if ($BareMetal) {
     foreach ($ext in 'elf','hex','bin') { Copy-Item "build/classic.$ext" "build/demo.$ext" -Force }

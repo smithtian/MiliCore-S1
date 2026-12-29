@@ -11,7 +11,7 @@ module compact_tb;
  wire [31:0] oe;
  mig_memory #(.PRIVATE_DDR(1)) model(clk,reset,req,rsp);
  soc #(.IMAGE("compact.hex"),.DIV(DIV),.COMPACT(1)) dut(
-   clk,reset,1'b0,leds,rx,tx,32'hffffffff,,oe,,,,req,online ? rsp : 35'b0);
+   clk,reset,1'b0,leds,rx,tx,32'hffffffff,,oe,,,,req,online ? rsp : 35'b0,48'b0,);
  logic [7:0] legacy[0:24587],ddr[0:31];
  logic [3:0] writers=0,ends=0;
  integer lines=0;

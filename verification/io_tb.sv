@@ -14,7 +14,7 @@ module io_tb;
    assign pins[j]=oe[j] ? drive[j] : j==18 ? !scl_pull : j==19 ? !sda_pull :
                   j==13 ? drive[12] : j==17 ? drive[16] : j==9 ? drive[8] : 1'b1;
  end
- peripherals #(.DIV(16)) dut(clk,rst,hit,off,mask,din,dout,error,tx,tx,pins,drive,oe,irq,trip);
+ peripherals #(.DIV(16)) dut(clk,rst,hit,off,mask,din,dout,error,tx,tx,pins,drive,oe,irq,trip,1'b0);
  task automatic wr(input [11:0] a,input [31:0] v);
    @(negedge clk); off=a; mask=15; din=v; hit=1;
    @(negedge clk); if(error && a!='h200 && a!='h210 && a!='h300 && a!='h310 && a!='h100 && a!='h110)

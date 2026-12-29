@@ -15,7 +15,8 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651, parameter bi
  input logic clk, cold_reset, pause_bus, output logic [3:0] leds,
  input wire rx, output wire tx,input wire [31:0] pins,
  output wire [31:0] drive,enable, inout wire [3:0] flash_dq, output wire flash_cs,flash_clk,
- output wire [64:0] ddr_req,input wire [34:0] ddr_rsp);
+ output wire [64:0] ddr_req,input wire [34:0] ddr_rsp,
+ input wire [47:0] debug_cmd, output wire [43:0] debug_status);
  wire trip;
  wire reset=cold_reset || trip;
  logic watchdog_boot;
@@ -23,6 +24,22 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651, parameter bi
    if(cold_reset) watchdog_boot<=0;
    else if(trip) watchdog_boot<=1;
  localparam N=4;
+ wire [3:0] halted;
+ wire [7:0] reasons;
+ wire [31:0] debug_out[0:3];
+ logic [31:0] debug_result;
+ assign debug_status={reasons,halted,debug_result};
+ always_ff @(posedge clk) begin
+   if(reset) debug_result<=0;
+   else if(debug_cmd[47:44]==6 || debug_cmd[47:44]==8)
+     case(debug_cmd[43:40] & halted)
+       1:debug_result<=debug_out[0];
+       2:debug_result<=debug_out[1];
+       4:debug_result<=debug_out[2];
+       8:debug_result<=debug_out[3];
+       default:debug_result<=0;
+     endcase
+ end
  wire [N-1:0] req,ext,ready,fault;
  wire [31:0] addr[0:N-1],wd[0:N-1];
  wire [3:0] be[0:N-1];
@@ -72,7 +89,7 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651, parameter bi
  wire io_region=address[31:12]==20'h20004 || console;
  wire [11:0] offset=console ? {9'h020,address[2:0]} : address[11:0];
  peripherals #(.DIV(DIV)) io(clk,reset,accept && io_region,offset,mask,data,
-    io_result,io_error,rx,tx,pins,drive,enable,meip,trip);
+    io_result,io_error,rx,tx,pins,drive,enable,meip,trip,|halted);
  (* ram_style="block" *) logic [31:0] shared_mem[0:8191];
  logic [31:0] shared_q;
  logic from_ram;
@@ -128,7 +145,7 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651, parameter bi
      mtime<=0;
      for(integer k=0;k<N;k=k+1) cmp[k]<='1;
    end else begin
-     mtime<=mtime+1;
+     if(!(&halted)) mtime<=mtime+1;
      busy<=modifying || (accept && !(shared_hit && rmw));
      if(ddr_wait) begin
        ddr_age<=ddr_age+1;
@@ -200,7 +217,9 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651, parameter bi
    assign fault[h]=valid_q && error_q;
    local_ram #(.IMAGE(IMAGE),.AW(AW)) ram(clk,fetch,en,pc[AW+1:2],addr[h][AW+1:2],be[h],wd[h],iq,dq);
    rv32_core #(.HART(h),.COMPACT(COMPACT)) cpu(clk,reset,fetch,pc,iq,req[h],addr[h],wd[h],be[h],
-     ready[h],fault[h],response,pending[h],timer_irq[h],meip[h],atomic_op[h]);
+     ready[h],fault[h],response,pending[h],timer_irq[h],meip[h],atomic_op[h],
+     debug_cmd[40+h] ? debug_cmd[47:44] : 4'b0,debug_cmd[36:32],debug_cmd[31:0],
+     halted[h],reasons[2*h+:2],debug_out[h]);
  end
 endmodule
 
@@ -261,7 +280,17 @@ module board #(parameter bit COMPACT=1)(input wire I_sysclk,I_rstn, input wire u
  assign ddr_rsp=0;
 `endif
  always_ff @(posedge clk) sync<={sync[1:0],!I_rstn || !locked};
- soc #(.DIV(651),.COMPACT(COMPACT),.IMAGE(COMPACT ? "compact.hex" : "demo.hex")) dut(clk,sync[2],1'b0,O_led,uart_rx,uart_tx,fep,drive,enable,flash_dq,flash_cs,flash_clk,ddr_req,ddr_rsp);
+ wire [47:0] debug_cmd;
+ wire [43:0] debug_status;
+`ifdef SYNTHESIS
+ wire tck,capture,shift,update,tdi,tdo,sel;
+ BSCANE2 #(.JTAG_CHAIN(1)) scan(.DRCK(),.CAPTURE(capture),.SHIFT(shift),
+   .UPDATE(update),.SEL(sel),.TDI(tdi),.TDO(tdo),.TCK(tck),.TMS(),.RESET(),.RUNTEST());
+ debug_scan transport(clk,sync[2],tck,capture,shift,update,sel,tdi,tdo,debug_cmd,debug_status);
+`else
+ assign debug_cmd=0;
+`endif
+ soc #(.DIV(651),.COMPACT(COMPACT),.IMAGE(COMPACT ? "compact.hex" : "demo.hex")) dut(clk,sync[2],1'b0,O_led,uart_rx,uart_tx,fep,drive,enable,flash_dq,flash_cs,flash_clk,ddr_req,ddr_rsp,debug_cmd,debug_status);
 endmodule
 // Single-byte receiver. Reading DATA clears sticky errors. Keep the oldest
 // unread byte on overrun. A simultaneous read and arrival takes the new byte.

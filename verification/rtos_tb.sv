@@ -40,12 +40,39 @@ module rtos_tb #(parameter SMP=0, parameter DDR_BOOT=0);
  wire [64:0] ddr_req;
  wire [34:0] ddr_rsp;
  mig_memory model(clk,reset,ddr_req,ddr_rsp);
- soc #(.DIV(DIV),.COMPACT(DDR_BOOT),.IMAGE(DDR_BOOT ? "compact.hex" : "demo.hex")) dut(clk,reset,1'b0,leds,rx,tx,32'hffffffff,,oe,,,,ddr_req,ddr_rsp);
+ logic [47:0] debug_cmd=0;
+ wire [43:0] debug_status;
+ logic debug_checked=0;
+ soc #(.DIV(DIV),.COMPACT(DDR_BOOT),.IMAGE(DDR_BOOT ? "compact.hex" : "demo.hex")) dut(clk,reset,1'b0,leds,rx,tx,32'hffffffff,,oe,,,,ddr_req,ddr_rsp,debug_cmd,debug_status);
  integer ticks[0:3],yields[0:3],ipis[0:3];
+ // Exercise debug with a live scheduler after the UART transfer.
+ if(DDR_BOOT && SMP) begin: live_debug
+   logic [63:0] saved_time, before_step;
+   initial begin
+     wait(ticks[0]>=5 && yields[0]>0);
+     @(negedge clk); debug_cmd=48'h1f0000000000;
+     @(negedge clk); debug_cmd=0;
+     wait(debug_status[35:32]==15);
+     @(negedge clk);
+     saved_time=dut.mtime; before_step=dut.hart[0].cpu.retired;
+     repeat(1000) @(negedge clk);
+     if(dut.mtime!==saved_time || |dut.req) $fatal(1,"SMP halt not quiescent");
+     debug_cmd=48'h310000000000;
+     @(negedge clk); debug_cmd=0;
+     wait(debug_status[35:32]==15);
+     @(negedge clk);
+     if(debug_status[37:36]!==3 || dut.hart[0].cpu.retired!==before_step+1)
+       $fatal(1,"SMP did not step one instruction");
+     debug_cmd=48'h2f0000000000;
+     @(negedge clk); debug_cmd=0;
+     debug_checked=1;
+     $display("PASS live FreeRTOS SMP halt, hart 0 step, resume");
+   end
+ end
  for(genvar h=0;h<4;h++) begin: check
    always @(posedge clk) begin
      if(reset) begin ticks[h]<=0; ipis[h]<=0; yields[h]<=0; end
-     else if(dut.hart[h].cpu.advance && dut.hart[h].cpu.ex) begin
+     else if(dut.hart[h].cpu.advance && !dut.hart[h].cpu.stopping && dut.hart[h].cpu.ex) begin
        if(dut.hart[h].cpu.irq) begin
          if(dut.hart[h].cpu.software_irq) ipis[h]<=ipis[h]+1;
          else ticks[h]<=ticks[h]+1;
@@ -78,6 +105,7 @@ module rtos_tb #(parameter SMP=0, parameter DDR_BOOT=0);
          if(ipis[i]==0 || yields[i]==0) $fatal(1,"missing IPI or local yield");
          if(i==0 ? ticks[i]<120 : ticks[i]!=0) $fatal(1,"wrong tick source");
        end
+       if(DDR_BOOT && !debug_checked) $fatal(1,"SMP debug test skipped");
        if(model.reads<1000 || model.writes<1000) $fatal(1,"missing DDR stacks");
        $display("PASS SMP single timer, four harts, DDR stacks");
        $finish;

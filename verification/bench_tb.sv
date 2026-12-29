@@ -9,7 +9,7 @@ module bench_tb;
  wire tx;
  mig_memory model(clk,reset,req,rsp);
  soc dut(.clk(clk),.cold_reset(reset),.pause_bus(1'b0),.leds(leds),
-         .rx(rx),.tx(tx),.pins(32'hffffffff),.ddr_req(req),.ddr_rsp(rsp));
+         .rx(rx),.tx(tx),.pins(32'hffffffff),.ddr_req(req),.ddr_rsp(rsp),.debug_cmd(48'b0));
  logic [9:0] go={1'b1,8'h47,1'b0};
  initial begin
    repeat(5) @(negedge clk);

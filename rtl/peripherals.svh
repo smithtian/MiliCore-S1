@@ -130,7 +130,7 @@ module peripherals #(parameter DIV=651)(
  input wire clk,rst,hit,input wire [11:0] off,input wire [3:0] mask,
  input wire [31:0] data,output logic [31:0] result,output logic error,
  input wire rx,output wire tx,input wire [31:0] pins,
- output logic [31:0] drive,enable,output wire [3:0] irq,output logic trip);
+ output logic [31:0] drive,enable,output wire [3:0] irq,output logic trip,input wire freeze_wd);
  wire wr=hit && &mask, rd=hit && !(|mask);
  logic [31:0] gpio,dir,alt,edge_mask,previous;
  logic diagnostic;
@@ -213,7 +213,7 @@ module peripherals #(parameter DIV=651)(
    if(rst) begin wd<=0; wd_limit<=0; end
    else if(wr && off=='h600) begin wd<=data; wd_limit<=data; end
    else if(wr && off=='h604 && data==32'h5a5acafe) wd<=wd_limit;
-   else if(wd!=0) begin wd<=wd-1; trip<=wd==1; end
+   else if(!freeze_wd && wd!=0) begin wd<=wd-1; trip<=wd==1; end
  end
  logic [10:0] pending,routes[0:3];
  wire [10:0] events={|((previous^sense)&edge_mask),idone,sdone,uevent,expire};

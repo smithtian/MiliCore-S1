@@ -8,7 +8,7 @@ module ifetch_tb;
  wire [3:0] be;
  logic ready=0,fault=0;
  logic [31:0] iq,data;
- rv32_core cpu(clk,reset,fetch,pc,iq,req,addr,wd,be,ready,fault,data,1'b0,1'b0,1'b0,);
+ rv32_core cpu(clk,reset,fetch,pc,iq,req,addr,wd,be,ready,fault,data,1'b0,1'b0,1'b0,,4'b0,5'b0,32'b0,,,);
  integer count=0,phase=0;
  always @(posedge clk) if(fetch) case(pc)
    0: iq<=32'h08000293;  // mtvec=128

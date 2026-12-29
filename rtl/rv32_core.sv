@@ -5,7 +5,9 @@ module rv32_core #(parameter integer HART=0,parameter bit COMPACT=0)(
  output logic fetch, output logic [31:0] pc, input logic [31:0] imem,
  output logic req, output logic [31:0] addr, wdata, output logic [3:0] strb,
  input logic ready, fault, input logic [31:0] rdata,
- input logic msip, mtip, meip, output logic [5:0] atomic_op
+ input logic msip, mtip, meip, output logic [5:0] atomic_op,
+ input wire [3:0] debug_op, input wire [4:0] debug_reg, input wire [31:0] debug_data,
+ output logic halted, output logic [1:0] reason, output wire [31:0] debug_out
 );
  logic [31:0] insn,ip;
  logic prefetched;
@@ -14,7 +16,10 @@ module rv32_core #(parameter integer HART=0,parameter bit COMPACT=0)(
  wire [31:0] mip={20'b0,meip,3'b0,mtip,3'b0,msip,3'b0};
  wire software_irq=msip && mie[3];
  wire external_irq=meip && mie[11];
- wire irq=status[3] && (external_irq || software_irq || (mtip && mie[7]));
+ // Commands are one-cycle strobes. Only a stopped hart accepts edits.
+ logic halt_pending,stepping,stepped,bp_enable;
+ logic [29:0] bp;
+ wire irq=!stepping && status[3] && (external_irq || software_irq || (mtip && mie[7]));
  logic ex, wb, we;
  logic [31:0] xpc, wpc, result;
  logic [4:0] rd;
@@ -66,6 +71,10 @@ module rv32_core #(parameter integer HART=0,parameter bit COMPACT=0)(
    else if(refill) ic_tags[addr[12:5]]<={&addr[4:2],addr[30],addr[27:13]};
  end
  wire dtrap=req && ready && fault;
+ // Stop before EX, after WB. A fault in the older instruction wins.
+ wire hit=bp_enable && bp==xpc[31:2] && !stepping;
+ wire stopping=ex && (halt_pending || hit || stepped) && !dtrap;
+ assign debug_out=debug_op==8 ? pc : (debug_reg==0 ? 0 : regs[debug_reg]);
  wire writeback=wb && we && rd!=0 && advance && !dtrap && !reset;
  wire [31:0] a=rs1==0 ? 0 : (writeback && rd==rs1 ? value : regs[rs1]);
  wire [31:0] b=rs2==0 ? 0 : (writeback && rd==rs2 ? value : regs[rs2]);
@@ -74,7 +83,7 @@ module rv32_core #(parameter integer HART=0,parameter bit COMPACT=0)(
  wire md_done;
  wire [31:0] md_value;
  wire md_wait=ex && is_m && !md_done && !dtrap && !irq && (xpc<32768 || external_pc) && !miss;
- rv32_muldiv md(clk,reset || (advance && !md_wait),advance && md_wait,
+ rv32_muldiv md(clk,reset || (advance && (!md_wait || stopping)),advance && md_wait,
                 f,a,b,md_done,md_value);
  logic [63:0] cycles,retired;
  wire commit=wb && advance && !dtrap;
@@ -208,12 +217,12 @@ module rv32_core #(parameter integer HART=0,parameter bit COMPACT=0)(
    if(illegal) begin trap=1; why=2; bad=insn; end
    if(xpc>=32768 && !external_pc) begin trap=1; why=1; bad=xpc; end
  end
- assign fetch=!filling && advance && !hold_ex && !reset;
+ assign fetch=!halted && !stopping && !filling && advance && !hold_ex && !reset;
  // CSR writes to minstret replace that instruction's own increment.
  wire csr_write=fetch && ex && !miss && cw && !trap && !irq && !dtrap;
  always_ff @(posedge clk) begin
    if(reset) begin cycles<=0; retired<=0; wrote_instret<=0; end
-   else begin
+   else if(!halted) begin
      cycles[31:0]<=cycles[31:0]+1;
      if(&cycles[31:0]) cycles[63:32]<=cycles[63:32]+1;
      if(incr) retired[31:0]<=retired[31:0]+1;
@@ -229,15 +238,30 @@ module rv32_core #(parameter integer HART=0,parameter bit COMPACT=0)(
  end
  always_ff @(posedge clk) begin
    if(writeback) regs[rd]<=value;
+   else if(halted && debug_op==7 && debug_reg!=0) regs[debug_reg]<=debug_data;
+   if(!halted && debug_op==1) halt_pending<=1;
    if(reset) begin
+    halted<=0; reason<=0; halt_pending<=0; stepping<=0; stepped<=0; bp_enable<=0;
     scrub<=9'h100; filling<=0; miss<=0;
     ex<=0; wb<=0; req<=0; pc<=0; strb<=0; prefetched<=0; atomic_op<=0;
     epc<=0; cause<=0; tval<=0; tvec<=0; scratch<=0; status<=32'h1800; mie<=0;
+   end else if(halted) begin
+    case(debug_op)
+     2,3:begin halted<=0; stepping<=debug_op==3; reason<=0; end
+     4:begin bp<=debug_data[31:2]; bp_enable<=1; end
+     5:bp_enable<=0;
+     9:pc<={debug_data[31:2],2'b0};
+     default:;
+    endcase
    end else if(flush) begin
     scrub<=scrub+1;
    end else if(refill) begin
     addr[4:2]<=addr[4:2]+1;
     if(&addr[4:2]) begin filling<=0; req<=0; end
+   end else if(advance && stopping) begin
+    halted<=1; reason<=stepped ? 3 : hit ? 2 : 1;
+    halt_pending<=0; stepping<=0; stepped<=0;
+    pc<=xpc; ex<=0; prefetched<=0; wb<=0; req<=0;
    end else if(advance && hold_ex) begin
     wb<=0; req<=0;
    end else if(advance) begin
@@ -254,6 +278,7 @@ module rv32_core #(parameter integer HART=0,parameter bit COMPACT=0)(
      pc<=xpc; ex<=0; prefetched<=0; wb<=0;
      req<=1; filling<=1; addr<={xpc[31:5],5'b0}; strb<=0; atomic_op<=0;
     end else if(dtrap || (ex && (irq || trap))) begin
+     if(stepping) stepped<=1;
      filling<=0;
      pc<=tvec; ex<=0; prefetched<=0; req<=0; wb<=0;
      epc<=dtrap ? wpc : xpc;
@@ -262,6 +287,7 @@ module rv32_core #(parameter integer HART=0,parameter bit COMPACT=0)(
      tval<=dtrap ? (filling ? wpc : addr) : irq ? 0 : bad;
      status[7]<=status[3]; status[3]<=0;
     end else if(ex) begin
+     if(stepping) stepped<=1;
      if(op==7'h0f && f==1) begin
        scrub<=9'h100; pc<=xpc+4; ex<=0; prefetched<=0;
      end
