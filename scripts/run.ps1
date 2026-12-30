@@ -25,6 +25,7 @@ try {
     & ./scripts/rtos_sim.ps1
     & ./scripts/smp_sim.ps1
     & ./scripts/bench_sim.ps1
+    & ./scripts/sdk_sim.ps1
     & ./scripts/compact_sim.ps1
     & ./scripts/smp_sim.ps1 -BareDemo
     & ./scripts/smp_sim.ps1 -DdrBoot

@@ -21,11 +21,12 @@ class Target:
         self.reader = link.makefile("rb")
         if self.reader.readline(32) != b"MC16\n":
             raise TargetError("Unknown transport")
-        if self.cmd(13) & 0xffffff00 != 0x4d431600:
-            raise TargetError("Load the v1.6 bitstream first")
+        self.signature = self.cmd(13) & 0xffffff00
+        if self.signature not in (0x4d431600, 0x4d431700):
+            raise TargetError("Load a compatible debug bitstream first")
         self.hart = 1
         self.run_hart = 0
-        self.bp = None
+        self.bp = [None] * (2 if self.signature == 0x4d431700 else 1)
         self.stop = "T05thread:1;"
 
     def cmd(self, op=0, mask=0, idx=0, data=0):
@@ -78,9 +79,9 @@ class Target:
             deadline = time.monotonic() + 3
             while True:
                 status = self.cmd(13) & MASK
-                if status == 0x4d431600:
+                if status == self.signature:
                     break
-                if status != 0x4d431601 or time.monotonic() > deadline:
+                if status != self.signature + 1 or time.monotonic() > deadline:
                     raise TargetError("Memory transaction failed")
             if data is None:
                 val = self.cmd(14) & MASK
@@ -160,13 +161,17 @@ class Target:
             if pc & 3 or not 0 <= pc <= MASK or n != "4":
                 return "E01"
             if p[0] == "Z":
-                if self.bp not in (None, pc):
+                if pc in self.bp:
+                    return "OK"
+                if None not in self.bp:
                     return "E22"
-                self.cmd(4, 15, 0, pc)
-                self.bp = pc
-            elif self.bp == pc:
-                self.cmd(5, 15)
-                self.bp = None
+                slot = self.bp.index(None)
+                self.cmd(4, 15, slot, pc)
+                self.bp[slot] = pc
+            elif pc in self.bp:
+                slot = self.bp.index(pc)
+                self.cmd(5, 15, 2 + slot)
+                self.bp[slot] = None
             return "OK"
         if p.startswith(("s", "c")):
             if len(p) > 1:

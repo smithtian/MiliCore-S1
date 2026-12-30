@@ -1,4 +1,6 @@
-# MiliCore-S1 v1.6 · 四核 GDB 源码调试与 FreeRTOS SMP
+# MiliCore-S1 v2.0 · 四核 RISC-V MCU 开发套件
+
+**[SDK 快速入门与发布说明](SDK-2.0.md)** 提供独立 C/C++ 和 FreeRTOS SMP 工程、外设驱动、串口下载、双断点、任务和栈分析。已通过离线验证。历史版本说明见下文。
 
 **v1.6 离线验证** RV32 GDB 已连接 XSim 四核 RTL，验证 C 源码断点、单步和变量读写。见 [GDB 和 VS Code 操作指南](debug-v1.6.md)。实板 JTAG 和 VS Code 界面待验证。
 

@@ -9,6 +9,8 @@ from images import package, ddr_package
 
 ROOT=Path(__file__).resolve().parents[1]
 
+sys.path.insert(0,str(ROOT/'build/tools'))
+
 def expect(port,reply,timeout=3):
     deadline=time.monotonic()+timeout
     line=bytearray()

@@ -43,7 +43,7 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651, parameter bi
  assign debug_status={reasons,halted,debug_result};
  always_ff @(posedge clk) begin
    if(reset) debug_result<=0;
-   else if(opcode==13) debug_result<={24'h4d4316,6'b0,mem_error,mem_busy};
+   else if(opcode==13) debug_result<={24'h4d4317,6'b0,mem_error,mem_busy};
    else if(opcode==14) debug_result<=mem_result;
    else if(debug_cmd[47:44]==6 || debug_cmd[47:44]==8)
      case(debug_cmd[43:40] & halted)

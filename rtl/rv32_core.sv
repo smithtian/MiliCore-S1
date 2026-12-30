@@ -18,8 +18,9 @@ module rv32_core #(parameter integer HART=0,parameter bit COMPACT=0)(
  wire external_irq=meip && mie[11];
  // Commands are one-cycle strobes. Only a stopped hart accepts edits.
  logic debug_dirty;
- logic halt_pending,stepping,stepped,bp_enable;
- logic [29:0] bp;
+ logic halt_pending,stepping,stepped;
+ logic [1:0] bp_enable;
+ logic [29:0] bp[0:1];
  wire irq=!stepping && status[3] && (external_irq || software_irq || (mtip && mie[7]));
  logic ex, wb, we;
  logic [31:0] xpc, wpc, result;
@@ -48,7 +49,7 @@ module rv32_core #(parameter integer HART=0,parameter bit COMPACT=0)(
  // Per-hart 8 KiB direct-mapped I-cache. The same blocking WB port
  // refills eight words. No speculative bus transactions on a wrong path.
  (* ram_style="block" *) logic [31:0] ic_data[0:2047];
- (* ram_style="distributed" *) logic [16:0] ic_tags[0:255];
+ (* ram_style="block" *) logic [16:0] ic_tags[0:255];
  logic [31:0] ic_word;
  logic [16:0] ic_tag;
  logic [8:0] scrub;
@@ -68,17 +69,23 @@ module rv32_core #(parameter integer HART=0,parameter bit COMPACT=0)(
    end
    if(refill) ic_data[addr[12:2]]<=rdata;
    // The first beat invalidates the victim even if a later beat fails.
-   if(flush) ic_tags[scrub[7:0]]<=0;
-   else if(refill) ic_tags[addr[12:5]]<={&addr[4:2],addr[30],addr[27:13]};
+   if(flush || refill)
+     ic_tags[flush ? scrub[7:0] : addr[12:5]]<=flush ? 17'b0 : {&addr[4:2],addr[30],addr[27:13]};
  end
  wire dtrap=req && ready && fault;
  // Stop before EX, after WB. A fault in the older instruction wins.
- wire hit=bp_enable && bp==xpc[31:2] && !stepping;
+ // Compare in fetch to keep the second trigger off the EX stall path.
+ logic hit_q;
+ always_ff @(posedge clk) if(fetch)
+   hit_q<=(bp_enable[0] && bp[0]==ip[31:2]) || (bp_enable[1] && bp[1]==ip[31:2]);
+ wire hit=hit_q && !stepping;
  wire stopping=ex && (halt_pending || hit || stepped) && !dtrap;
- assign debug_out=debug_op==8 ? pc : (debug_reg==0 ? 0 : regs[debug_reg]);
+ // Reuse the second GPR read port during debug.
+ wire [31:0] rb=regs[halted ? debug_reg : rs2];
+ assign debug_out=debug_op==8 ? pc : (debug_reg==0 ? 0 : rb);
  wire writeback=wb && we && rd!=0 && advance && !dtrap && !reset;
  wire [31:0] a=rs1==0 ? 0 : (writeback && rd==rs1 ? value : regs[rs1]);
- wire [31:0] b=rs2==0 ? 0 : (writeback && rd==rs2 ? value : regs[rs2]);
+ wire [31:0] b=rs2==0 ? 0 : (writeback && rd==rs2 ? value : rb);
  // A long operation holds EX but drains the previous WB exactly once.
  wire is_m=op==7'h33 && insn[31:25]==7'h01;
  wire md_done;
@@ -263,8 +270,8 @@ module rv32_core #(parameter integer HART=0,parameter bit COMPACT=0)(
        if(debug_dirty) scrub<=9'h100;
        debug_dirty<=0;
      end
-     4:begin bp<=debug_data[31:2]; bp_enable<=1; end
-     5:bp_enable<=0;
+     4:begin bp[debug_reg[0]]<=debug_data[31:2]; bp_enable[debug_reg[0]]<=1; end
+     5:if(debug_reg[1]) bp_enable[debug_reg[0]]<=0; else bp_enable<=0;
      9:pc<={debug_data[31:2],2'b0};
      default:;
     endcase

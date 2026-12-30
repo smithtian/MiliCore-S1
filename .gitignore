@@ -10,3 +10,5 @@ xsim.dir/
 *.bit
 *.ltx
 __pycache__/
+
+/sdk/examples/*/out/

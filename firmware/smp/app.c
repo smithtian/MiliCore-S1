@@ -5,6 +5,10 @@
 #include "io.h"
 #include "ddr.h"
 
+#ifdef DDR_EXEC
+extern u32 mc_snapshot(void);
+extern void mc_task_report(void);
+#endif
 #define N 20
 #define DEPTH 320
 static TaskHandle_t workers[N];
@@ -59,6 +63,9 @@ static void coordinator(void *arg) {
         if(n==4) {
             for(u32 i=0;i<4;i++) configASSERT(busy[i] && ipis[i]);
             stopProbe=1;
+#ifdef DDR_EXEC
+            configASSERT(mc_snapshot()==29);
+#endif
             configASSERT(mask==15);
             printf("PASS SMP cores=4 workers=20 migration=15 queue=OK mutex=OK preempt=4\r\n");
             SET=8;
@@ -66,6 +73,9 @@ static void coordinator(void *arg) {
         IO_WDT_FEED();
         int c=getch_nowait();
         if(c=='!' || c=='w') { IO_WDT_SET(CLOCK_HZ/100); for(;;) {} }
+#ifdef DDR_EXEC
+        if(c=='t') mc_task_report();
+#endif
         if(c=='d') printf("DDR status=%u heapFree=%u\r\n",DDR_STATUS,(u32)xPortGetFreeHeapSize());
         if(n%25==0 || c=='?' || n==4) {
             printf("round=%u tick=%u mask=%u jobs=%u,%u,%u,%u ipi=%u,%u,%u,%u stack=%u\r\n",

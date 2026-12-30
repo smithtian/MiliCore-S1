@@ -37,7 +37,7 @@ sources=([
 if args.ddr:
     sources[0]='-Wl,-T,firmware/smp/ddr.ld'
     # Preserve DWARF in the ELF. objcopy omits it from the serial payload.
-    sources.extend(['-DDDR_EXEC','-g'])
+    sources.extend(['-DDDR_EXEC','-g','firmware/smp/monitor.c'])
     if args.probe:
         sources.extend(['-DDDR_PROBE','verification/sweep.S'])
 sp.run([zig,'cc','-target','riscv32-freestanding-none','-mcpu=baseline_rv32+m+a-c',

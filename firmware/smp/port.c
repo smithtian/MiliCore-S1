@@ -107,7 +107,7 @@ void dispatch(u32 *frame) {
         if(!change) return;
     } else {
         printf("trap=%x pc=%x\r\n",cause,frame[0]);
-        smpFail(__FILE__,__LINE__);
+        smpFail(MC_ASSERT_SOURCE,__LINE__);
     }
     vTaskSwitchContext(h);
 }

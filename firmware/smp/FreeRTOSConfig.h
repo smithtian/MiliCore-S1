@@ -13,5 +13,15 @@
 #define INCLUDE_xTaskGetCurrentTaskHandle 1
 #undef configASSERT
 void smpFail(const char *, unsigned) __attribute__((noreturn));
-#define configASSERT(x) do { if (!(x)) smpFail(__FILE__,__LINE__); } while (0)
+#ifdef MC_FREERTOS
+#define MC_ASSERT_SOURCE __FILE_NAME__
+#else
+#define MC_ASSERT_SOURCE __FILE__
+#endif
+#define configASSERT(x) do { if (!(x)) smpFail(MC_ASSERT_SOURCE,__LINE__); } while (0)
 #define configUSE_PASSIVE_IDLE_HOOK 0
+
+#ifdef DDR_EXEC
+#define configUSE_TRACE_FACILITY 1
+#define configRECORD_STACK_HIGH_ADDRESS 1
+#endif

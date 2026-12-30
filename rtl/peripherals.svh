@@ -114,7 +114,7 @@ module i2c_byte #(parameter Q=188)(
          end
          FALL:begin
            scl_low<=1; tx<={tx[6:0],1'b0}; n<=n+1;
-           if(n==8) state<=send_stop ? STOP_LOW : FIN;
+           if(n==8) state<=(send_stop || nack) ? STOP_LOW : FIN;
            else state<=SETUP;
          end
          STOP_LOW:begin sda_low<=1; state<=STOP_RISE; end

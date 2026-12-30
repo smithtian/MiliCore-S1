@@ -1,4 +1,4 @@
-param([switch]$DdrBoot,[switch]$BareDemo)
+param([switch]$DdrBoot,[switch]$BareDemo,[string]$Instance="")
 $ErrorActionPreference='Stop'
 $bin='C:/Xilinx/Vivado/2021.1/bin'
 Push-Location "$PSScriptRoot/.."
@@ -29,6 +29,10 @@ try {
     if ($LASTEXITCODE) {throw 'SMP build failed'}
     python scripts/boot.py --smp
     if ($LASTEXITCODE) {throw 'SMP loader build failed'}
+  }
+  if ($Instance) {
+    if ($Instance -notmatch '^[a-zA-Z0-9_]+$') {throw 'Bad simulation suffix'}
+    $dir+="_$Instance"
   }
   New-Item -ItemType Directory -Force $dir | Out-Null
   Set-Location $dir

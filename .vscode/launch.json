@@ -2,7 +2,7 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "MiliCore v1.6 - XSim / bare metal",
+      "name": "MiliCore v2.0 - XSim / bare metal",
       "type": "cppdbg",
       "request": "launch",
       "cwd": "${workspaceFolder}",
@@ -13,20 +13,20 @@
       "launchCompleteCommand": "None",
       "hardwareBreakpoints": {
         "require": true,
-        "limit": 1
+        "limit": 2
       },
       "setupCommands": [
         {
           "text": "set remotetimeout 30"
         },
         {
-          "text": "set remote hardware-breakpoint-limit 1"
+          "text": "set remote hardware-breakpoint-limit 2"
         }
       ],
       "preLaunchTask": "MiliCore XSim"
     },
     {
-      "name": "MiliCore v1.6 - Board / FreeRTOS SMP",
+      "name": "MiliCore v2.0 - Board / FreeRTOS SMP",
       "type": "cppdbg",
       "request": "launch",
       "cwd": "${workspaceFolder}",
@@ -37,14 +37,14 @@
       "launchCompleteCommand": "None",
       "hardwareBreakpoints": {
         "require": true,
-        "limit": 1
+        "limit": 2
       },
       "setupCommands": [
         {
           "text": "set remotetimeout 30"
         },
         {
-          "text": "set remote hardware-breakpoint-limit 1"
+          "text": "set remote hardware-breakpoint-limit 2"
         }
       ]
     }

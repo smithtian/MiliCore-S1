@@ -26,6 +26,7 @@ if $t0 != 0
   quit 1
 end
 hbreak main
+hbreak firmware/boot/ddr_hello.c:10
 continue
 bt
 info line
