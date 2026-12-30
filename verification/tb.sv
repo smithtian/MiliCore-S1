@@ -10,7 +10,7 @@ module tb;
  integer idx=0;
  initial $readmemh("expected.hex",expected);
  local_ram #(.IMAGE("alu.hex")) im(clk,fetch,1'b0,pc[14:2],13'b0,4'b0,32'b0,insn,);
- rv32_core alu(clk,reset,fetch,pc,insn,,,,,1'b0,1'b0,32'b0,1'b0,1'b0,1'b0,,4'b0,5'b0,32'b0,,,);
+ rv32_core alu(clk,reset,fetch,pc,insn,,,,,1'b0,1'b0,32'b0,1'b0,1'b0,1'b0,,4'b0,5'b0,32'b0,,,,1'b0);
  always @(posedge clk) if(!reset && alu.writeback) begin
    if(idx>=7967 || alu.wpc!==4*idx || {3'b0,alu.rd,alu.value}!==expected[idx])
       $fatal(1,"ALU mismatch at index %d pc=%h got x%d=%h expected=%h",idx,alu.wpc,alu.rd,alu.value,expected[idx]);

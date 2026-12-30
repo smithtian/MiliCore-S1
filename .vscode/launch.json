@@ -1,0 +1,52 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "MiliCore v1.6 - XSim / bare metal",
+      "type": "cppdbg",
+      "request": "launch",
+      "cwd": "${workspaceFolder}",
+      "program": "${workspaceFolder}/build/ddr_hello.elf",
+      "MIMode": "gdb",
+      "miDebuggerPath": "${workspaceFolder}/build/tools/riscv32-esp-elf-gdb/bin/riscv32-esp-elf-gdb.exe",
+      "miDebuggerServerAddress": "127.0.0.1:3333",
+      "launchCompleteCommand": "None",
+      "hardwareBreakpoints": {
+        "require": true,
+        "limit": 1
+      },
+      "setupCommands": [
+        {
+          "text": "set remotetimeout 30"
+        },
+        {
+          "text": "set remote hardware-breakpoint-limit 1"
+        }
+      ],
+      "preLaunchTask": "MiliCore XSim"
+    },
+    {
+      "name": "MiliCore v1.6 - Board / FreeRTOS SMP",
+      "type": "cppdbg",
+      "request": "launch",
+      "cwd": "${workspaceFolder}",
+      "program": "${workspaceFolder}/build/ddr_app.elf",
+      "MIMode": "gdb",
+      "miDebuggerPath": "${workspaceFolder}/build/tools/riscv32-esp-elf-gdb/bin/riscv32-esp-elf-gdb.exe",
+      "miDebuggerServerAddress": "127.0.0.1:3333",
+      "launchCompleteCommand": "None",
+      "hardwareBreakpoints": {
+        "require": true,
+        "limit": 1
+      },
+      "setupCommands": [
+        {
+          "text": "set remotetimeout 30"
+        },
+        {
+          "text": "set remote hardware-breakpoint-limit 1"
+        }
+      ]
+    }
+  ]
+}

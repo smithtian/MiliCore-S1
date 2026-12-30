@@ -7,7 +7,7 @@ module rv32_core #(parameter integer HART=0,parameter bit COMPACT=0)(
  input logic ready, fault, input logic [31:0] rdata,
  input logic msip, mtip, meip, output logic [5:0] atomic_op,
  input wire [3:0] debug_op, input wire [4:0] debug_reg, input wire [31:0] debug_data,
- output logic halted, output logic [1:0] reason, output wire [31:0] debug_out
+ output logic halted, output logic [1:0] reason, output wire [31:0] debug_out, input wire debug_invalidate
 );
  logic [31:0] insn,ip;
  logic prefetched;
@@ -17,6 +17,7 @@ module rv32_core #(parameter integer HART=0,parameter bit COMPACT=0)(
  wire software_irq=msip && mie[3];
  wire external_irq=meip && mie[11];
  // Commands are one-cycle strobes. Only a stopped hart accepts edits.
+ logic debug_dirty;
  logic halt_pending,stepping,stepped,bp_enable;
  logic [29:0] bp;
  wire irq=!stepping && status[3] && (external_irq || software_irq || (mtip && mie[7]));
@@ -241,13 +242,27 @@ module rv32_core #(parameter integer HART=0,parameter bit COMPACT=0)(
    else if(halted && debug_op==7 && debug_reg!=0) regs[debug_reg]<=debug_data;
    if(!halted && debug_op==1) halt_pending<=1;
    if(reset) begin
-    halted<=0; reason<=0; halt_pending<=0; stepping<=0; stepped<=0; bp_enable<=0;
+    debug_dirty<=0; halted<=0; reason<=0; halt_pending<=0; stepping<=0; stepped<=0; bp_enable<=0;
     scrub<=9'h100; filling<=0; miss<=0;
     ex<=0; wb<=0; req<=0; pc<=0; strb<=0; prefetched<=0; atomic_op<=0;
     epc<=0; cause<=0; tval<=0; tvec<=0; scratch<=0; status<=32'h1800; mie<=0;
    end else if(halted) begin
-    case(debug_op)
-     2,3:begin halted<=0; stepping<=debug_op==3; reason<=0; end
+    // Debug uses the normal blocking data port, without retiring an
+    // instruction or changing exception CSRs. A stalled command owns WB.
+    if(debug_invalidate) debug_dirty<=1;
+    if(req) begin
+      if(ready) req<=0;
+    end else case(debug_op)
+     10:wdata<=debug_data;
+     11,12:begin
+       req<=1; addr<=debug_data; atomic_op<=0;
+       strb<=debug_op==12 ? debug_reg[3:0] : 0;
+     end
+     2,3:begin
+       halted<=0; stepping<=debug_op==3; reason<=0;
+       if(debug_dirty) scrub<=9'h100;
+       debug_dirty<=0;
+     end
      4:begin bp<=debug_data[31:2]; bp_enable<=1; end
      5:bp_enable<=0;
      9:pc<={debug_data[31:2],2'b0};

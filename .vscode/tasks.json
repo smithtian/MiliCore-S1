@@ -1,0 +1,29 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "MiliCore XSim",
+      "type": "process",
+      "command": "python",
+      "args": [
+        "verification/gdb_test.py",
+        "--ide"
+      ],
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "milicore",
+        "pattern": {
+          "regexp": "^(.*):(\\d+): error: (.*)$",
+          "file": 1,
+          "line": 2,
+          "message": 3
+        },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "^Starting MiliCore simulator",
+          "endsPattern": "^MiliCore GDB ready"
+        }
+      }
+    }
+  ]
+}

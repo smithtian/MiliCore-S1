@@ -27,10 +27,24 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651, parameter bi
  wire [3:0] halted;
  wire [7:0] reasons;
  wire [31:0] debug_out[0:3];
- logic [31:0] debug_result;
+ logic [31:0] debug_result,mem_result;
+ wire [31:0] debug_response[0:3];
+ logic mem_busy,mem_error;
+ logic [3:0] mem_owner,staged;
+ wire [3:0] opcode=debug_cmd[47:44], targets=debug_cmd[43:40];
+ wire one_hart=targets==1 || targets==2 || targets==4 || targets==8;
+ wire ram_address=debug_cmd[1:0]==0 && (debug_cmd[31:15]==0 ||
+                   debug_cmd[31:15]==17'h2000 || debug_cmd[31:28]==4);
+ wire mem_access=opcode==11 || opcode==12;
+ wire mem_allowed=(&halted) && one_hart && ram_address &&
+                   (opcode==11 || (staged==targets && |debug_cmd[35:32]));
+ wire issue_mem=mem_access && mem_allowed && !mem_busy;
+ wire [3:0] cpu_op=(mem_busy || (mem_access && !mem_allowed)) ? 0 : opcode;
  assign debug_status={reasons,halted,debug_result};
  always_ff @(posedge clk) begin
    if(reset) debug_result<=0;
+   else if(opcode==13) debug_result<={24'h4d4316,6'b0,mem_error,mem_busy};
+   else if(opcode==14) debug_result<=mem_result;
    else if(debug_cmd[47:44]==6 || debug_cmd[47:44]==8)
      case(debug_cmd[43:40] & halted)
        1:debug_result<=debug_out[0];
@@ -44,6 +58,22 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651, parameter bi
  wire [31:0] addr[0:N-1],wd[0:N-1];
  wire [3:0] be[0:N-1];
  wire [5:0] atomic_op[0:N-1];
+ // Only one hart issues a debug transfer. Never allow an MMIO side
+ // effect or a write using data staged before a resume/reset.
+ always_ff @(posedge clk) begin
+   if(reset) begin mem_busy<=0; mem_error<=0; staged<=0; mem_owner<=0; mem_result<=0; end
+   else if(mem_busy) begin
+     for(integer i=0;i<N;i=i+1) if(mem_owner[i] && ready[i]) begin
+       mem_busy<=0; mem_error<=fault[i]; mem_result<=debug_response[i];
+     end
+   end else begin
+     if(opcode==10) staged<=targets & halted;
+     if(opcode==2 || opcode==3 || mem_access) staged<=0;
+     if(mem_access) begin
+       mem_error<=!mem_allowed; mem_busy<=mem_allowed; mem_owner<=targets;
+     end
+   end
+ end
  logic busy,err;
  logic [1:0] owner,last,sel,grant;
  logic [N-1:0] pending;
@@ -204,6 +234,7 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651, parameter bi
    localparam AW=COMPACT ? 12 : 13;
    assign spill[h]=COMPACT && addr[h][31:15]==0 && (addr[h][14] ^ (&addr[h][13:12]));
    assign ext[h]=req[h] && !valid_q && (addr[h]>=32768 || spill[h]);
+   assign debug_response[h]=response;
    wire en=req[h] && !valid_q && !ext[h] && !done && !reset;
    // A local store completes at the BRAM write edge; it has no read response.
    wire local_store=en && |be[h];
@@ -218,8 +249,8 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651, parameter bi
    local_ram #(.IMAGE(IMAGE),.AW(AW)) ram(clk,fetch,en,pc[AW+1:2],addr[h][AW+1:2],be[h],wd[h],iq,dq);
    rv32_core #(.HART(h),.COMPACT(COMPACT)) cpu(clk,reset,fetch,pc,iq,req[h],addr[h],wd[h],be[h],
      ready[h],fault[h],response,pending[h],timer_irq[h],meip[h],atomic_op[h],
-     debug_cmd[40+h] ? debug_cmd[47:44] : 4'b0,debug_cmd[36:32],debug_cmd[31:0],
-     halted[h],reasons[2*h+:2],debug_out[h]);
+     debug_cmd[40+h] ? cpu_op : 4'b0,debug_cmd[36:32],debug_cmd[31:0],
+     halted[h],reasons[2*h+:2],debug_out[h],issue_mem && opcode==12);
  end
 endmodule
 
