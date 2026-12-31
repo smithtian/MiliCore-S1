@@ -5,10 +5,16 @@ import hashlib
 import subprocess as sp
 from mc import ROOT, SDK, KERNEL, REV, build
 
-dest=ROOT/'build/MiliCore-S1-SDK-2.0.zip'
+dest=ROOT/'build/MiliCore-S1-SDK-2.1.zip'
 if sp.check_output(['git','rev-parse','HEAD'],cwd=KERNEL,text=True).strip()!=REV:
     raise RuntimeError('Wrong kernel version')
 sp.run(['git','diff','--exit-code','HEAD'],cwd=KERNEL,check=True)
+from export_apps import export
+
+hardware=['board.bit','area.rpt','timing.rpt','route.rpt']
+if 'All user specified timing constraints are met.' not in (ROOT/'build/timing.rpt').read_text():
+    raise RuntimeError('Check timing before packaging the FPGA image')
+export('MiliCore-S1-2.1',{'README.md':'V2.md',**{name:'build/'+name for name in hardware}})
 manifest=[]
 with ZipFile(dest.with_suffix('.tmp'),'w',compression=ZIP_DEFLATED,compresslevel=5) as z:
     def add(p, name=None):
@@ -18,7 +24,7 @@ with ZipFile(dest.with_suffix('.tmp'),'w',compression=ZIP_DEFLATED,compresslevel
         z.writestr(name,data)
     for wheel in ('pyserial-3.5-py2.py3-none-any.whl','ziglang-0.13.0-py3-none-win_amd64.whl'):
         add(ROOT/'build/wheels'/wheel)
-    for tree in ('firmware','sdk','scripts','verification','rtl','.vscode'):
+    for tree in ('firmware','milios','sdk','scripts','verification','rtl','.vscode'):
         for f in sorted((ROOT/tree).rglob('*')):
             if f.is_file() and not {'out','__pycache__'}.intersection(f.parts):
                 add(f)

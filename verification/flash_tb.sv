@@ -8,7 +8,7 @@ module flash_tb;
  wire [3:0] leds;
  wire cs,sck;
  tri [3:0] dq;
- soc #(.DIV(DIV)) dut(clk,reset,1'b0,leds,rx,,32'hffffffff,,,dq,cs,sck,,35'b0,48'b0,);
+ soc #(.DIV(DIV)) dut(clk,reset,1'b0,leds,rx,,32'hffffffff,,,dq,cs,sck,,35'b0,48'b0,,,4'b0);
  logic [7:0] mem[0:1023];
  logic [7:0] op,sr;
  logic [23:0] addr;

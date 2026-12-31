@@ -2,8 +2,8 @@
 #include "milicore.h"
 #define DDR_BASE 0x40000000u
 #define DDR_BYTES 0x10000000u
-// Compact cores alias their middle private pages into the top 64 KiB.
-#define DDR_APP_BYTES (DDR_BYTES - 0x10000u)
+// Reserve the top 4 MiB for video and private aliases. Compact cores alias their middle private pages into the top 64 KiB.
+#define DDR_APP_BYTES (DDR_BYTES - 0x400000u)
 #define DDR_STATUS REG(0x20004620u)
 #define DDR_SHARED __attribute__((section(".ddr"),aligned(16)))
 // Shared across all harts. No initialization on reset and no AMOs here.

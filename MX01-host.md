@@ -1,6 +1,6 @@
 # MiliCore-S1 · MX01 板主安装包
 
-此包由板主保管。开发者仅需 MiliCore-App-SDK-MX01.zip。前提为兼容的 MiliCore-S1 四核 FPGA 配置、DDR3 和 MC12 二级引导器。无需改动 FPGA 即可在兼容 v2.0 硬件上试用。板子不在，当前版本已通过 RTL 仿真，尚未实板验收。
+此包由板主保管。开发者仅需 MiliSDK-2.1.zip。前提为兼容的 MiliCore-S1 四核 FPGA 配置、DDR3 和 MC12 二级引导器。无需改动 FPGA 即可在兼容 v2.0 硬件上试用。板子不在，当前版本已通过 RTL 仿真，尚未实板验收。
 
 ## 先在 RAM 试运行
 

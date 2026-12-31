@@ -14,5 +14,5 @@ SECTIONS {
    KEEP(*(.ddr .ddr.*)) . = ALIGN(16);
  }
  ASSERT(!DEFINED(mc_shell_reserve) || . <= 0x40190000, "shell DDR data overlaps module arena")
- ASSERT(SIZEOF(.ddr)<=0x0fef0000, "DDR3 overflow")
+ ASSERT(SIZEOF(.ddr)<=0x0fb00000, "DDR3 overflow")
 }

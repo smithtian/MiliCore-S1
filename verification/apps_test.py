@@ -11,12 +11,12 @@ from zipfile import ZipFile
 
 root=Path(__file__).resolve().parents[1]
 d=Path(tempfile.mkdtemp(prefix='MX test ',dir=root/'build'))
-for package in ('MiliCore-Host-MX01','MiliCore-App-SDK-MX01'):
+for package in ('MiliOS-2.1','MiliSDK-2.1'):
     with ZipFile(root/'build'/(package+'.zip')) as z:
         for row in z.read('SHA256SUMS.txt').decode().splitlines():
             digest,name=row.split('  ',1)
             assert hashlib.sha256(z.read(name)).hexdigest()==digest
-        if 'App-SDK' in package:
+        if 'MiliSDK' in package:
             assert not any(name.endswith(('.mci','.sv','.bit')) for name in z.namelist())
             z.extractall(d)
 print('PASS manifests',d,flush=True)
@@ -37,7 +37,7 @@ class Fake:
         return b'+'
     def readline(self,n):
         return self.lines.pop(0)
-for name in ('hello','pulse'):
+for name in ('hello','pulse','colors'):
     call('new','My '+name,'-t',name)
     call('build','My '+name)
     data=apps.read_image(Path('My '+name)/'out/app.mxe')

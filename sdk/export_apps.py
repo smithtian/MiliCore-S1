@@ -24,17 +24,18 @@ def export(name, files):
 
 if __name__=='__main__':
     files={f'sdk/{name}':f'sdk/{name}' for name in
-           ('module.h','module.c','module.ld','apps.py','launcher.pyw')}
+           ('module.h','display.h','module.c','module.ld','apps.py','launcher.pyw')}
     files['README.md']='MX01.md'
     for wheel in ('pyserial-3.5-py2.py3-none-any.whl','ziglang-0.13.0-py3-none-win_amd64.whl'):
         files['build/wheels/'+wheel]='build/wheels/'+wheel
-    for name in ('hello','pulse'):
+    for name in ('hello','pulse','colors'):
         project=apps.SDK/'examples'/name
         files[f'prebuilt/{name}.mxe']=apps.build(project)
         for file in ('milicore.json','src/main.c'):
             files[f'sdk/examples/{name}/{file}']=project/file
-    export('MiliCore-App-SDK-MX01',files)
+    export('MiliSDK-2.1',files)
     shell=mc.build(apps.SDK/'examples/shell')
-    export('MiliCore-Host-MX01',{'shell.mci':shell,'README.md':'MX01-host.md',
+    desktop=mc.build(apps.SDK/'examples/desktop')
+    export('MiliOS-2.1',{'desktop.mci':desktop,'shell.mci':shell,'README.md':'V2.md','MX01-host.md':'MX01-host.md',
         'scripts/upload.py':'scripts/upload.py','scripts/images.py':'scripts/images.py',
         'build/wheels/pyserial-3.5-py2.py3-none-any.whl':'build/wheels/pyserial-3.5-py2.py3-none-any.whl'})

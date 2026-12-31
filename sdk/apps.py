@@ -87,7 +87,7 @@ def line(port):
 
 
 def request(port,action,name='',image=None,emit=print):
-    if action not in ('ls','status','run','rm','stop','put'):
+    if action not in ('ls','status','home','bars','run','rm','stop','put'):
         raise ValueError('Invalid command')
     if action in ('run','rm','put'):
         if not re.fullmatch('[a-zA-Z0-9_-]{1,15}',name):
@@ -127,12 +127,12 @@ def connect(device):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     sub=parser.add_subparsers(dest='cmd',required=True)
-    for action in ('setup','new','build','ports','ls','status','put','run','stop','rm','console'):
+    for action in ('setup','new','build','ports','ls','status','home','bars','put','run','stop','rm','console'):
         p=sub.add_parser(action)
         if action in ('new','build'):
             p.add_argument('project',type=Path)
         if action=='new':
-            p.add_argument('-t',choices=['hello','pulse'],default='hello')
+            p.add_argument('-t',choices=['hello','pulse','colors'],default='hello')
         if action not in ('setup','new','build','ports'):
             p.add_argument('--port',required=True)
         if action in ('put','run','rm'):

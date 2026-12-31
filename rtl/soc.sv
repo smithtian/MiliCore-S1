@@ -16,7 +16,8 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651, parameter bi
  input wire rx, output wire tx,input wire [31:0] pins,
  output wire [31:0] drive,enable, inout wire [3:0] flash_dq, output wire flash_cs,flash_clk,
  output wire [64:0] ddr_req,input wire [34:0] ddr_rsp,
- input wire [47:0] debug_cmd, output wire [43:0] debug_status);
+ input wire [47:0] debug_cmd, output wire [43:0] debug_status,
+ output logic [1:0] video_mode, input wire [3:0] video_state);
  wire trip;
  wire reset=cold_reset || trip;
  logic watchdog_boot;
@@ -172,7 +173,7 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651, parameter bi
    if(reset) begin
      ddr_wait<=0; ddr_age<=0; ddr_timeout<=0;
      busy<=0; last<=N-1; pending<=0; leds<=0; err<=0; owner<=0;
-     mtime<=0;
+     mtime<=0; video_mode<=0;
      for(integer k=0;k<N;k=k+1) cmp[k]<='1;
    end else begin
      if(!(&halted)) mtime<=mtime+1;
@@ -208,6 +209,11 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651, parameter bi
          32'h20000004:if(mask[0]) leds<=leds & ~data[3:0];
          32'h20003000:reply<=mtime[31:0];
          32'h20003004:reply<=mtime[63:32];
+         32'h20005000:begin
+           reply<={30'b0,video_mode};
+           if(mask[0]) video_mode<=data[1:0];
+         end
+         32'h20005004:reply<={28'b0,video_state};
          32'h20002000:begin reply<={28'b0,pending}; if(mask[0]) pending<=pending|data[3:0]; end
          32'h20002004:if(mask[0]) pending<=pending & ~data[3:0];
          default:begin
@@ -255,7 +261,7 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651, parameter bi
 endmodule
 
 module board #(parameter bit COMPACT=1)(input wire I_sysclk,I_rstn, input wire uart_rx, output wire uart_tx,
-             output wire [3:0] O_led,inout wire [31:0] fep,
+             output wire [3:0] hdmi_p,hdmi_n,output wire [3:0] O_led,inout wire [31:0] fep,
              inout wire [3:0] flash_dq, output wire flash_cs,
              output wire [13:0] ddr3_addr, output wire [2:0] ddr3_ba,
              output wire ddr3_cas_n,ddr3_ras_n,ddr3_we_n,ddr3_reset_n,
@@ -270,6 +276,10 @@ module board #(parameter bit COMPACT=1)(input wire I_sysclk,I_rstn, input wire u
  for(genvar k=0;k<32;k=k+1)
    assign fep[k]=enable[k] ? drive[k] : 1'bz;
  wire clk,locked;
+ wire [1:0] video_mode;
+ wire [3:0] video_state;
+ (* ASYNC_REG="TRUE" *) logic [3:0] video_meta,video_sync;
+ always_ff @(posedge clk) begin video_meta<=video_state; video_sync<=video_meta; end
 `ifdef SYNTHESIS
  STARTUPE2 startup(.CFGCLK(),.CFGMCLK(),.EOS(),.PREQ(),.CLK(1'b0),.GSR(1'b0),
    .GTS(1'b0),.KEYCLEARB(1'b1),.PACK(1'b0),.USRCCLKO(flash_clk),
@@ -289,9 +299,32 @@ module board #(parameter bit COMPACT=1)(input wire I_sysclk,I_rstn, input wire u
  wire [15:0] wmask;
  wire [2:0] cmd;
  wire en,wren,ready,wready,rvalid,rend;
+ wire pix,fast,px_raw,fast_raw,pfb,video_locked;
+ PLLE2_BASE #(.CLKIN1_PERIOD(20.0),.CLKFBOUT_MULT(20),.CLKOUT0_DIVIDE(40),.CLKOUT1_DIVIDE(8))
+   vpll(.CLKIN1(sys50),.CLKFBIN(pfb),.CLKFBOUT(pfb),.CLKOUT0(px_raw),.CLKOUT1(fast_raw),
+        .LOCKED(video_locked),.PWRDWN(1'b0),.RST(!I_rstn));
+ BUFG pixel_buffer(.I(px_raw),.O(pix));
+ BUFG serial_buffer(.I(fast_raw),.O(fast));
+ (* ASYNC_REG="TRUE" *) logic [3:0] pixel_reset=15;
+ always_ff @(posedge pix) pixel_reset<={pixel_reset[2:0],!video_locked || rst};
+ wire [27:0] cpu_addr;
+ wire [2:0] cpu_cmd;
+ wire cpu_en,cpu_ready,cpu_valid;
+ wire [15:0] rgb;
+ wire de,hs,vs;
+ mc_video display(ui,rst,calibrated,pix,pixel_reset[3],video_mode,video_state,
+   cpu_addr,cpu_cmd,cpu_en,cpu_ready,cpu_valid,app_addr,cmd,en,ready,rvalid,rend,rdata,rgb,de,hs,vs);
+ wire [9:0] symbols[0:3];
+ mc_tmds blue(pix,pixel_reset[3],de,{vs,hs},{rgb[4:0],rgb[4:2]},symbols[0]);
+ mc_tmds green(pix,pixel_reset[3],de,2'b0,{rgb[10:5],rgb[10:9]},symbols[1]);
+ mc_tmds red(pix,pixel_reset[3],de,2'b0,{rgb[15:11],rgb[15:13]},symbols[2]);
+ assign symbols[3]=10'b0000011111;
+ for(genvar i=0;i<4;i++) begin : tx_lanes
+   mc_lane lane(pix,fast,pixel_reset[3],symbols[i],hdmi_p[i],hdmi_n[i]);
+ end
  ddr_bridge bridge(clk,sync[2],ddr_req[64],ddr_req[63:0],
    ddr_rsp[34],ddr_rsp[33],ddr_rsp[32],ddr_rsp[31:0],
-   ui,rst,calibrated,app_addr,wdata,wmask,cmd,en,wren,ready,wready,rvalid,rend,rdata);
+   ui,rst,calibrated,cpu_addr,wdata,wmask,cpu_cmd,cpu_en,wren,cpu_ready,wready,cpu_valid,rend,rdata);
  ddr_mig memory(
    .ddr3_addr(ddr3_addr),.ddr3_ba(ddr3_ba),.ddr3_cas_n(ddr3_cas_n),
    .ddr3_ras_n(ddr3_ras_n),.ddr3_we_n(ddr3_we_n),.ddr3_reset_n(ddr3_reset_n),
@@ -308,7 +341,7 @@ module board #(parameter bit COMPACT=1)(input wire I_sysclk,I_rstn, input wire u
 `else
  assign clk=I_sysclk; // drive board-level RTL simulations with the internal clock
  assign locked=1'b1;
- assign ddr_rsp=0;
+ assign ddr_rsp=0; assign video_state=0;
 `endif
  always_ff @(posedge clk) sync<={sync[1:0],!I_rstn || !locked};
  wire [47:0] debug_cmd;
@@ -321,7 +354,7 @@ module board #(parameter bit COMPACT=1)(input wire I_sysclk,I_rstn, input wire u
 `else
  assign debug_cmd=0;
 `endif
- soc #(.DIV(651),.COMPACT(COMPACT),.IMAGE(COMPACT ? "compact.hex" : "demo.hex")) dut(clk,sync[2],1'b0,O_led,uart_rx,uart_tx,fep,drive,enable,flash_dq,flash_cs,flash_clk,ddr_req,ddr_rsp,debug_cmd,debug_status);
+ soc #(.DIV(651),.COMPACT(COMPACT),.IMAGE(COMPACT ? "compact.hex" : "demo.hex")) dut(clk,sync[2],1'b0,O_led,uart_rx,uart_tx,fep,drive,enable,flash_dq,flash_cs,flash_clk,ddr_req,ddr_rsp,debug_cmd,debug_status,video_mode,video_sync);
 endmodule
 // Single-byte receiver. Reading DATA clears sticky errors. Keep the oldest
 // unread byte on overrun. A simultaneous read and arrival takes the new byte.

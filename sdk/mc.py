@@ -42,7 +42,7 @@ def setup():
 
 
 def create(dest, template):
-    if template in ('hello','pulse'):
+    if template in ('hello','pulse','colors'):
         shutil.copytree(SDK/'examples'/template,dest,ignore=shutil.ignore_patterns('out'))
         return
     if dest.exists():
@@ -90,7 +90,7 @@ def build(project, debug=False):
     flags=['-target','riscv32-freestanding-none','-mcpu=baseline_rv32+m+a-c','-g',
            '-O1' if debug else '-Oz','-ffreestanding','-fno-stack-protector','-fno-builtin',
            '-ffunction-sections','-fdata-sections']
-    includes=[project/'include',project/'src',SDK,FW]
+    includes=[project/'include',project/'src',SDK,FW,ROOT/'milios']
     linker=FW/'smp/ddr.ld'
     if mode=='freertos':
         flags+=['-DMC_FREERTOS','-DDDR_EXEC']
@@ -132,7 +132,7 @@ def main():
         p=sub.add_parser(name)
         if name=='new':
             p.add_argument('path',type=Path)
-            p.add_argument('-t','--template',choices=['blink','cpp','loopback','smp','shell','hello','pulse'],default='blink')
+            p.add_argument('-t','--template',choices=['blink','cpp','loopback','smp','shell','hello','pulse','colors','desktop'],default='blink')
         if name in ('ram','flash','build'):
             p.add_argument('path',type=Path,nargs='?',default=Path.cwd())
             p.add_argument('--debug',action='store_true')

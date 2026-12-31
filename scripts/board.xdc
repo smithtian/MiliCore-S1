@@ -54,3 +54,13 @@ set_property -dict {PACKAGE_PIN P21 IOSTANDARD LVCMOS33 PULLUP true} [get_ports 
 set_property -dict {PACKAGE_PIN R21 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {flash_dq[3]}]
 set_property BITSTREAM.CONFIG.SPI_BUSWIDTH 1 [current_design]
 set_property BITSTREAM.CONFIG.CONFIGRATE 3 [current_design]
+
+# MA703FA HDMI OUT, B G R and forwarded pixel clock, bank 16.
+set_property -dict {PACKAGE_PIN B15 IOSTANDARD TMDS_33} [get_ports {hdmi_p[0]}]
+set_property -dict {PACKAGE_PIN B16 IOSTANDARD TMDS_33} [get_ports {hdmi_n[0]}]
+set_property -dict {PACKAGE_PIN B21 IOSTANDARD TMDS_33} [get_ports {hdmi_p[1]}]
+set_property -dict {PACKAGE_PIN A21 IOSTANDARD TMDS_33} [get_ports {hdmi_n[1]}]
+set_property -dict {PACKAGE_PIN C22 IOSTANDARD TMDS_33} [get_ports {hdmi_p[2]}]
+set_property -dict {PACKAGE_PIN B22 IOSTANDARD TMDS_33} [get_ports {hdmi_n[2]}]
+set_property -dict {PACKAGE_PIN C18 IOSTANDARD TMDS_33} [get_ports {hdmi_p[3]}]
+set_property -dict {PACKAGE_PIN C19 IOSTANDARD TMDS_33} [get_ports {hdmi_n[3]}]

@@ -43,7 +43,7 @@ module rtos_tb #(parameter SMP=0, parameter DDR_BOOT=0);
  logic [47:0] debug_cmd=0;
  wire [43:0] debug_status;
  logic debug_checked=0;
- soc #(.DIV(DIV),.COMPACT(DDR_BOOT),.IMAGE(DDR_BOOT ? "compact.hex" : "demo.hex")) dut(clk,reset,1'b0,leds,rx,tx,32'hffffffff,,oe,,,,ddr_req,ddr_rsp,debug_cmd,debug_status);
+ soc #(.DIV(DIV),.COMPACT(DDR_BOOT),.IMAGE(DDR_BOOT ? "compact.hex" : "demo.hex")) dut(clk,reset,1'b0,leds,rx,tx,32'hffffffff,,oe,,,,ddr_req,ddr_rsp,debug_cmd,debug_status,,4'b0);
  integer ticks[0:3],yields[0:3],ipis[0:3];
  // Exercise debug with a live scheduler after the UART transfer.
  if(DDR_BOOT && SMP) begin: live_debug
