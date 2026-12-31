@@ -1,4 +1,4 @@
-"""MX01 developer tools. Only uploads applications, never writes FPGA or Flash."""
+"""MX01 developer tools. RAM upload by default. Only save and forget change the application store."""
 import argparse
 import json
 from pathlib import Path
@@ -72,8 +72,8 @@ def read_image(path):
     return image
 
 
-def line(port):
-    deadline=time.monotonic()+8
+def line(port,seconds=20):
+    deadline=time.monotonic()+seconds
     while time.monotonic()<deadline:
         data=port.readline(512)
         if not data:
@@ -87,9 +87,9 @@ def line(port):
 
 
 def request(port,action,name='',image=None,emit=print):
-    if action not in ('ls','status','home','bars','run','rm','stop','put'):
+    if action not in ('ls','files','save','forget','status','home','bars','run','rm','stop','put'):
         raise ValueError('Invalid command')
-    if action in ('run','rm','put'):
+    if action in ('run','rm','put','save','forget'):
         if not re.fullmatch('[a-zA-Z0-9_-]{1,15}',name):
             raise ValueError('Use 1-15 letters, digits, _ or -')
     elif name:
@@ -113,7 +113,7 @@ def request(port,action,name='',image=None,emit=print):
             if port.write(chunk)!=len(chunk):
                 raise IOError('Short serial write')
     while True:
-        reply=line(port)
+        reply=line(port,60 if action in ('save','forget') else 20)
         emit(reply)
         if reply.split()[:2]==['OK',action.upper()]:
             return
@@ -127,15 +127,15 @@ def connect(device):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     sub=parser.add_subparsers(dest='cmd',required=True)
-    for action in ('setup','new','build','ports','ls','status','home','bars','put','run','stop','rm','console'):
+    for action in ('setup','new','build','ports','ls','files','save','forget','status','home','bars','put','run','stop','rm','console'):
         p=sub.add_parser(action)
         if action in ('new','build'):
             p.add_argument('project',type=Path)
         if action=='new':
-            p.add_argument('-t',choices=['hello','pulse','colors'],default='hello')
+            p.add_argument('-t',choices=['hello','pulse','colors','counter'],default='hello')
         if action not in ('setup','new','build','ports'):
             p.add_argument('--port',required=True)
-        if action in ('put','run','rm'):
+        if action in ('put','run','rm','save','forget'):
             p.add_argument('name')
         if action=='put':
             p.add_argument('image',type=Path)

@@ -1,5 +1,7 @@
 # MiliCore-S1 V2 · 四核 RISC-V MCU 开发套件
 
+**[2.6 集成验证版](V26.md)** 包括 2D 加速、LVGL 中文窗口、串口鼠标、Flash 应用及数据文件、图形 SDK 和计数器示例。先通过 JTAG 和 RAM 验证，写入 Flash 前须确认分区。
+
 **[2.1 视频开发版](V2.md)** 包含 MiliCore-S1 视频硬件、MiliOS 串口控制桌面和 MiliSDK 图形应用接口。尚待实板验证。
 
 **MX01 常驻应用加载器** 见 [板主安装](MX01-host.md) 和 [应用开发](MX01.md)。使用 python sdk/export_apps.py 分别导出板主包与开发者 SDK。./scripts/shell_sim.ps1 验证完整运行流程，python verification/apps_test.py 验证独立安装包。

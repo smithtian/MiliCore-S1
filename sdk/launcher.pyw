@@ -13,8 +13,8 @@ class Launcher:
         self.events=queue.Queue()
         self.busy=False
         root.title("MiliCore S1   /   应用管理器")
-        root.geometry("780x520")
-        root.minsize(740,470)
+        root.geometry("800x580")
+        root.minsize(740,540)
         root.configure(bg="#f1f5f8")
         style=ttk.Style()
         style.theme_use("clam")
@@ -37,6 +37,10 @@ class Launcher:
                              ("停止","stop"),("查询状态","status"),("移除","rm")]:
             ttk.Button(row,text=title,width=10,style="Go.TButton" if action=="run" else "TButton",
                        command=lambda a=action:self.perform(a)).pack(side="left",padx=(0,5))
+        disk=tk.Frame(main,bg="#f1f5f8")
+        disk.pack(fill="x",pady=(6,0))
+        for text,cmd in (("文件列表","files"),("保存到 Flash","save"),("删除存档","forget"),("显示桌面","home"),("显示彩条","bars")):
+            ttk.Button(disk,text=text,command=lambda c=cmd:self.perform(c)).pack(side="left",padx=(0,5))
         self.note=tk.StringVar(value="选择 J3 串口后读取列表。双击应用即可运行。")
         tk.Label(main,textvariable=self.note,bg="#f1f5f8",fg="#22505c",anchor="w",
                  font=("Microsoft YaHei UI",10)).pack(fill="x",pady=9)
@@ -49,7 +53,7 @@ class Launcher:
         self.log=tk.Text(main,height=6,bg="#102435",fg="#a4efd7",font=("Consolas",10),
                          relief="flat",padx=12,pady=8,state="disabled")
         self.log.pack(fill="both",expand=True,pady=(12,6))
-        tk.Label(main,text="MX01   •   115200 8N1   •   4 个临时槽位，重启清空。只运行可信程序。",
+        tk.Label(main,text="MX01   •   115200 8N1   •   普通安装仅写 RAM。保存后重启恢复。只运行可信程序。",
                  bg="#f1f5f8",fg="#476175",anchor="w").pack(fill="x")
         self.port.bind("<<ComboboxSelected>>",lambda e:self.tree.delete(*self.tree.get_children()))
         self.refresh()
@@ -91,13 +95,17 @@ class Launcher:
                                         initialvalue=Path(path).stem)
             if not name:
                 return
-        if action in ("run","rm"):
+        if action in ("run","rm","save","forget"):
             ids=self.tree.selection()
             if not ids:
                 self.note.set("请选中一个应用。")
                 return
             name=self.tree.set(ids[0],"name")
-            if action=="rm" and not messagebox.askyesno("移除","从板上移除 "+name+"？"):
+            if action in ("save","forget"):
+                op="保存或替换" if action=="save" else "删除"
+                if not messagebox.askyesno("修改板载 Flash",op+"应用 "+name+" 的 Flash 副本？"):
+                    return
+            if action=="rm" and not messagebox.askyesno("移除","仅从内存移除 "+name+"？"):
                 return
         self.busy=True
         self.port.configure(state="disabled")

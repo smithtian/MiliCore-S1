@@ -4,7 +4,7 @@ extern "C" {
 #endif
 #include "io.h"
 #include "ddr.h"
-#define MC_VERSION "2.0"
+#define MC_VERSION "2.6"
 #define MC_LED_MASK 15u
 static inline void mc_led(u32 mask,int on) {
     if(on) SET=mask & MC_LED_MASK; else CLR=mask & MC_LED_MASK;

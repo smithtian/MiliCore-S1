@@ -1,6 +1,6 @@
 // One outstanding CPU word. Source holds payload until the round trip
 // completes. Four-phase level handshake tolerates either clock ratio.
-module ddr_bridge(
+module ddr_bridge #(parameter bit VIDEO=0)(
  input wire clk,cold_reset,valid,input wire [63:0] payload,
  output wire online,done,failed,output wire [31:0] result,
  input wire ui,rst,calibrated,
@@ -14,6 +14,12 @@ module ddr_bridge(
  logic [32:0] response;
  logic [1:0] lane;
  logic active,write,waiting;
+ // A 32-bit store in the reserved 4fe aperture describes up to 80
+ // consecutive RGB565 octets. COPY reads the other page at the same offset.
+ logic blit,copy;
+ logic [6:0] remaining;
+ wire draw=VIDEO && held[27:20]==8'hfe && held[3:0]==0 && &held[63:60]
+           && held[19:4]<38400 && held[50:44]<80;
  assign online=cal_sync[1];
  assign done=request && ack_sync[1];
  assign failed=response[32];
@@ -49,15 +55,38 @@ module ddr_bridge(
        wmask<=~({12'b0,held[63:60]} << {held[3:2],2'b00});
        write<=|held[63:60];
        active<=1;
+       blit<=draw;
+       copy<=held[59];
+       remaining<=held[50:44];
+       if(draw) begin
+         app_addr<={8'h7e,held[58]^held[59],held[19:4],3'b000};
+         write<=!held[59];
+         wmask<=0;
+         wdata<={8{held[43:28]}};
+       end
      end
      if(en && ready) begin
        active<=0;
-       if(write) begin response<=0; ack<=1; end
+       if(write && blit && remaining!=0) begin
+         remaining<=remaining-1;
+         active<=1;
+         app_addr[18:3]<=app_addr[18:3]+1;
+         app_addr[19]<=app_addr[19]^copy;
+         write<=!copy;
+       end else if(write) begin response<=0; ack<=1; end
        else waiting<=1;
      end
      if(waiting && rvalid) begin
-       response<={!rend,rdata[32*lane+:32]};
-       waiting<=0; ack<=1;
+       waiting<=0;
+       if(blit && rend) begin
+         app_addr[19]<=!app_addr[19];
+         wdata<=rdata;
+         active<=1;
+         write<=1;
+       end else begin
+         response<={!rend,rdata[32*lane+:32]};
+         ack<=1;
+       end
      end
    end
  end

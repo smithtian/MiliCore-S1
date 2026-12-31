@@ -11,7 +11,7 @@ from zipfile import ZipFile
 
 root=Path(__file__).resolve().parents[1]
 d=Path(tempfile.mkdtemp(prefix='MX test ',dir=root/'build'))
-for package in ('MiliOS-2.1','MiliSDK-2.1'):
+for package in ('MiliOS-2.6','MiliSDK-2.6'):
     with ZipFile(root/'build'/(package+'.zip')) as z:
         for row in z.read('SHA256SUMS.txt').decode().splitlines():
             digest,name=row.split('  ',1)
@@ -26,6 +26,9 @@ def call(*args):
 call('setup')
 sys.path.insert(0,str(d/'sdk'))
 import apps
+import mouse
+assert mouse.packet(-50,481,True)==b"ptr 0004791\n"
+assert mouse.packet(639,1)==b"ptr 6390010\n"
 class Fake:
     def __init__(self):
         self.data=bytearray()
@@ -37,7 +40,7 @@ class Fake:
         return b'+'
     def readline(self,n):
         return self.lines.pop(0)
-for name in ('hello','pulse','colors'):
+for name in ('hello','pulse','colors','counter'):
     call('new','My '+name,'-t',name)
     call('build','My '+name)
     data=apps.read_image(Path('My '+name)/'out/app.mxe')
@@ -50,6 +53,11 @@ for name in ('hello','pulse','colors'):
         raise AssertionError('CRC accepted')
     except ValueError:
         pass
+for cmd,name in [('save','hi'),('forget','hi'),('files',''),('bars',''),('home','')]:
+    link=Fake()
+    link.lines=[('OK '+cmd.upper()+'\r\n').encode()]
+    apps.request(link,cmd,name)
+    assert link.data==(cmd+(' '+name if name else '')+'\n').encode()
 print('PASS exact developer rebuilds, serial chunks and CRC')
 gui=importlib.machinery.SourceFileLoader('launcher',str(d/'sdk/launcher.pyw')).load_module()
 window=tk.Tk()

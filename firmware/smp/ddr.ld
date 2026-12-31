@@ -1,5 +1,6 @@
 ENTRY(_start)
 SECTIONS {
+ /DISCARD/ : { *(.eh_frame*) }
  . = 0x40000000;
  .text : { KEEP(*(.init)) *(.text*) *(.sweep) }
  .rodata : { *(.rodata*) *(.srodata*) . = ALIGN(16); }

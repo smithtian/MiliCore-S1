@@ -27,7 +27,16 @@ set compact [expr {[lsearch -exact $argv -legacy] < 0}]
 if {$compact && ![file exists $root/build/compact.hex]} {error "Build compact.hex first"}
 set_property generic COMPACT=$compact [get_filesets sources_1]
 update_compile_order -fileset sources_1
-set_property STEPS.ROUTE_DESIGN.TCL.POST [file join $root scripts ddr_cdc.tcl] [get_runs impl_1]
+set run [get_runs impl_1]
+set cdc [file join $root scripts ddr_cdc.tcl]
+if {[get_property STEPS.ROUTE_DESIGN.TCL.POST $run] eq $cdc} {
+    reset_property STEPS.ROUTE_DESIGN.TCL.POST $run
+}
+set_property STEPS.PLACE_DESIGN.TCL.PRE $cdc $run
+set_property STEPS.PLACE_DESIGN.ARGS.DIRECTIVE ExtraNetDelay_high $run
+set_property STEPS.PHYS_OPT_DESIGN.IS_ENABLED true $run
+set_property STEPS.PHYS_OPT_DESIGN.ARGS.DIRECTIVE AggressiveExplore $run
+set_property STEPS.ROUTE_DESIGN.ARGS.DIRECTIVE Explore $run
 puts "CHECK [get_property PART [current_project]] [get_property TOP [get_filesets sources_1]]"
 foreach f [get_files] {puts "SOURCE $f [get_property FILE_TYPE $f]"}
 close_project

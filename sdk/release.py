@@ -5,7 +5,7 @@ import hashlib
 import subprocess as sp
 from mc import ROOT, SDK, KERNEL, REV, build
 
-dest=ROOT/'build/MiliCore-S1-SDK-2.1.zip'
+dest=ROOT/'build/MiliCore-S1-SDK-2.6.zip'
 if sp.check_output(['git','rev-parse','HEAD'],cwd=KERNEL,text=True).strip()!=REV:
     raise RuntimeError('Wrong kernel version')
 sp.run(['git','diff','--exit-code','HEAD'],cwd=KERNEL,check=True)
@@ -14,7 +14,7 @@ from export_apps import export
 hardware=['board.bit','area.rpt','timing.rpt','route.rpt']
 if 'All user specified timing constraints are met.' not in (ROOT/'build/timing.rpt').read_text():
     raise RuntimeError('Check timing before packaging the FPGA image')
-export('MiliCore-S1-2.1',{'README.md':'V2.md',**{name:'build/'+name for name in hardware}})
+export('MiliCore-S1-2.6',{'README.md':'V26.md',**{name:'build/'+name for name in hardware}})
 manifest=[]
 with ZipFile(dest.with_suffix('.tmp'),'w',compression=ZIP_DEFLATED,compresslevel=5) as z:
     def add(p, name=None):
@@ -28,7 +28,17 @@ with ZipFile(dest.with_suffix('.tmp'),'w',compression=ZIP_DEFLATED,compresslevel
         for f in sorted((ROOT/tree).rglob('*')):
             if f.is_file() and not {'out','__pycache__'}.intersection(f.parts):
                 add(f)
-    add(ROOT/'SDK-2.0.md','START-HERE.md')
+    import lvbuild
+    lvbuild.prepare()
+    for path in ('lvgl.h','LICENCE.txt'):
+        add(lvbuild.LV/path)
+    for f in sorted((lvbuild.LV/'src').rglob('*')):
+        if f.is_file() and f.suffix in ('.h','.c') and 'simsun' not in f.name:
+            add(f)
+    revision=ROOT/'build/LVGL-REV'
+    revision.write_text(lvbuild.REV)
+    add(revision,'build/lvgl/REV')
+    add(ROOT/'V26.md','START-HERE.md')
     for f in sorted(ROOT.glob('*.md')):
         add(f)
     for name in ('board.bit','area.rpt','timing.rpt','route.rpt','stage2.mci','ddr_app.elf',

@@ -322,7 +322,7 @@ module board #(parameter bit COMPACT=1)(input wire I_sysclk,I_rstn, input wire u
  for(genvar i=0;i<4;i++) begin : tx_lanes
    mc_lane lane(pix,fast,pixel_reset[3],symbols[i],hdmi_p[i],hdmi_n[i]);
  end
- ddr_bridge bridge(clk,sync[2],ddr_req[64],ddr_req[63:0],
+ ddr_bridge #(.VIDEO(1)) bridge(clk,sync[2],ddr_req[64],ddr_req[63:0],
    ddr_rsp[34],ddr_rsp[33],ddr_rsp[32],ddr_rsp[31:0],
    ui,rst,calibrated,cpu_addr,wdata,wmask,cpu_cmd,cpu_en,wren,cpu_ready,wready,cpu_valid,rend,rdata);
  ddr_mig memory(

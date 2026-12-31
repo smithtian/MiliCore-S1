@@ -42,7 +42,7 @@ def setup():
 
 
 def create(dest, template):
-    if template in ('hello','pulse','colors'):
+    if template in ('hello','pulse','colors','counter'):
         shutil.copytree(SDK/'examples'/template,dest,ignore=shutil.ignore_patterns('out'))
         return
     if dest.exists():
@@ -73,7 +73,8 @@ def create(dest, template):
 
 
 def build(project, debug=False):
-    mode=json.loads((project/'milicore.json').read_text(encoding='utf-8-sig'))['os']
+    config=json.loads((project/'milicore.json').read_text(encoding='utf-8-sig'))
+    mode=config['os']
     if mode not in ('bare','freertos','module'):
         raise ValueError('os must be bare, freertos or module')
     if not ZIG.exists():
@@ -103,6 +104,11 @@ def build(project, debug=False):
         files.append(FW/'start.S')
     flags.extend('-I'+str(i) for i in includes)
     objects=[]
+    if config.get('lvgl'):
+        import lvbuild
+        flags+=lvbuild.prepare()
+        objects=lvbuild.objects(ZIG,flags)
+        files.append(ROOT/'milios/libc.c')
     commands=[]
     for i,src in enumerate(files):
         obj=out/f'{i}.o'
@@ -132,7 +138,7 @@ def main():
         p=sub.add_parser(name)
         if name=='new':
             p.add_argument('path',type=Path)
-            p.add_argument('-t','--template',choices=['blink','cpp','loopback','smp','shell','hello','pulse','colors','desktop'],default='blink')
+            p.add_argument('-t','--template',choices=['blink','cpp','loopback','smp','shell','hello','pulse','colors','counter','desktop'],default='blink')
         if name in ('ram','flash','build'):
             p.add_argument('path',type=Path,nargs='?',default=Path.cwd())
             p.add_argument('--debug',action='store_true')

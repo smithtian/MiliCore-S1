@@ -30,6 +30,33 @@ static inline int mc_present(McFrame f) {
 static inline void mc_pixel(McFrame f,int x,int y,McPixel color) {
     if(f.pixels && (unsigned)x<640 && (unsigned)y<480) f.pixels[y*640+x]=color;
 }
+// V2.6 synchronous commands. Nonaligned edges stay on the CPU.
+static inline void mc_span(McFrame f,unsigned offset,unsigned groups,unsigned color,int copy) {
+    if(!f.pixels || !groups || groups>80 || (offset&7) || offset>640*480-groups*8) return;
+#ifdef __riscv
+    *(volatile unsigned *)(0x4fe00000u+offset*2)=(copy?0x80000000u:0u)|
+        ((f.mode&1u)<<30)|((groups-1)<<16)|color;
+#else
+    volatile McPixel *src=MC_VIDEO_PAGE(f.mode^1);
+    for(unsigned k=offset;k<offset+groups*8;k++) f.pixels[k]=copy?src[k]:color;
+#endif
+}
+static inline void mc_copy_rect(McFrame f,unsigned x,unsigned y,unsigned w,unsigned h) {
+    if(!f.pixels || x>=640 || y>=480) return;
+    if(w>640-x) w=640-x;
+    if(h>480-y) h=480-y;
+    volatile McPixel *src=MC_VIDEO_PAGE(f.mode^1);
+    for(unsigned i=0;i<h;i++) {
+        unsigned k=(y+i)*640+x,end=k+w;
+        while(k<end && (k&7)) { f.pixels[k]=src[k]; k++; }
+        unsigned n=(end-k)/8;
+        if(n) { mc_span(f,k,n,0,1); k+=n*8; }
+        while(k<end) { f.pixels[k]=src[k]; k++; }
+    }
+}
+static inline void mc_copy_front(McFrame f) {
+    mc_copy_rect(f,0,0,640,480);
+}
 static inline void mc_rect(McFrame f,int x,int y,int w,int h,McPixel c) {
     if(!f.pixels || w<=0 || h<=0 || x>=640 || y>=480 || x<=-w || y<=-h) return;
     if(x<0) { w+=x; x=0; }
@@ -40,7 +67,13 @@ static inline void mc_rect(McFrame f,int x,int y,int w,int h,McPixel c) {
     for(int i=0;i<h;i++) {
         volatile McPixel *p=f.pixels+(y+i)*640+x;
         int n=w;
-        if(x&1) { *p++=c; n--; }
+        unsigned offset=(y+i)*640+x;
+        while(n && (offset&7)) { *p++=c; n--; offset++; }
+        if(n>=8) {
+            mc_span(f,offset,n/8,c,0);
+            p+=n&~7;
+            n&=7;
+        }
         for(;n>=2;n-=2,p+=2) *(volatile Pair *)p=c*0x10001u;
         if(n) *p=c;
     }

@@ -15,6 +15,16 @@ static SemaphoreHandle_t output;
 
 #ifdef MILIOS_GUI
 #include "desktop.h"
+#include "gui.h"
+static QueueHandle_t points;
+static volatile unsigned gui_active;
+static int poll_gui(void) {
+    u32 event;
+    gui_active=1;
+    if(cancel) return -1;
+    if(xQueueReceive(points,&event,0)!=pdPASS) return 0;
+    return ui_point(event&1023,(event>>10)&511,event>>19);
+}
 #define REDRAW() desktop(catalog,running)
 #else
 #define REDRAW() ((void)0)
@@ -31,6 +41,19 @@ static int valid(const char *p) {
              (*p>='0' && *p<='9') || *p=='_' || *p=='-')) return 0;
     return n && n<16;
 }
+#ifdef MILIOS_GUI
+#include "files.h"
+static void restore(void) {
+    mount_files();
+    for(int i=0;i<SLOTS;i++) {
+        Record *r=&directory[i];
+        if(!r->size || (r->size&3) || load_file(i,SLOT(i),MAX_SIZE)<0) continue;
+        catalog[i].size=r->size;
+        catalog[i].crc=r->crc;
+        for(int k=0;k<16;k++) catalog[i].name[k]=r->name[k];
+    }
+}
+#endif
 static void words(volatile u32 *to,const volatile u32 *from,u32 bytes) {
     for(u32 i=0;i<(bytes+3)/4;i++) to[i]=from[i];
     BARRIER();
@@ -87,7 +110,13 @@ static void line(const char *s) {
 }
 static int stopping(void) { return cancel!=0; }
 static void sleep_ms(u32 ms) { vTaskDelay(ms ? ms:1); }
+#ifdef MILIOS_GUI
+static const McGui extensions={{1,line,mc_led,sleep_ms,stopping},0x3632474d,
+    ui_clear,ui_window,ui_label,ui_button,ui_present,poll_gui,data_load,data_save,data_remove};
+#define api extensions.base
+#else
 static const McApi api={1,line,mc_led,sleep_ms,stopping};
+#endif
 static void execute(void *unused) {
     for(;;) {
         ulTaskNotifyTake(pdTRUE,portMAX_DELAY);
@@ -108,6 +137,9 @@ static void command(char *cmd) {
     while(*name && *name!=' ') name++;
     if(*name) *name++=0;
     if(same(cmd,"help")) {
+#ifdef MILIOS_GUI
+        printf("files | save NAME | forget NAME | bars | home | 1-4 | ptr XXXYYYB\r\n");
+#endif
         printf("ls | put NAME | run NAME | stop | rm NAME | status | !\r\n"); return;
     }
     if(same(cmd,"ls")) {
@@ -122,8 +154,37 @@ static void command(char *cmd) {
         if(running) cancel=1;
         printf(running ? "OK STOP\r\n" : "ERR IDLE\r\n"); return;
     }
+#ifdef MILIOS_GUI
+    char key[2]={0};
+    if(same(cmd,"ptr")) {
+        unsigned v=0,k=0;
+        for(;name[k] && k<7;k++) {
+            if(name[k]<'0' || name[k]>'9') break;
+            v=v*10+name[k]-'0';
+        }
+        unsigned x=v/10000,y=(v/10)%1000,click=v%10;
+        if(k!=7 || name[k] || x>=640 || y>=480 || click>1) { printf("ERR POINT\r\n"); return; }
+        if(running) {
+            if(!gui_active && !click) { printf("OK PTR\r\n"); return; }
+            u32 msg=x|(y<<10)|(click<<19);
+            if(xQueueSend(points,&msg,0)!=pdPASS) { printf("ERR QUEUE\r\n"); return; }
+            printf("OK PTR\r\n"); return;
+        }
+        int slot=(MC_VIDEO_STATUS&2)?ui_point(x,y,click):0;
+        if(slot<1 || slot>4) { printf("OK PTR\r\n"); return; }
+        key[0]='0'+slot; cmd=key;
+    }
+#endif
     if(running) { printf("ERR BUSY\r\n"); return; }
 #ifdef MILIOS_GUI
+    if(same(cmd,"files")) {
+        for(unsigned k=0;k<6;k++) if(directory[k].size)
+            printf("DISK %s %s %u\r\n",k<4?"APP":"DATA",directory[k].name,directory[k].size);
+        printf(mounted?"OK FILES\r\n":"ERR FLASH\r\n"); return;
+    }
+    if(same(cmd,"forget")) {
+        printf(commit_file(name,0,0,1)?"OK FORGET\r\n":"ERR FLASH\r\n"); return;
+    }
     if(same(cmd,"bars")) { MC_VIDEO_CONTROL=0; printf("OK BARS\r\n"); return; }
     if(same(cmd,"home")) { REDRAW(); printf("OK HOME\r\n"); return; }
     if(cmd[0]>='1' && cmd[0]<='4' && !cmd[1]) {
@@ -145,10 +206,21 @@ static void command(char *cmd) {
         install(i,name); return;
     }
     if(i==SLOTS) { printf("ERR MISSING\r\n"); return; }
+#ifdef MILIOS_GUI
+    if(same(cmd,"save")) {
+        int ok=checksum(SLOT(i),catalog[i].size)==catalog[i].crc &&
+               commit_file(name,SLOT(i),catalog[i].size,1);
+        printf(ok?"OK SAVE\r\n":"ERR FLASH\r\n"); return;
+    }
+#endif
     if(same(cmd,"rm")) { catalog[i].size=0; REDRAW(); printf("OK RM\r\n"); return; }
     if(!same(cmd,"run")) { printf("ERR COMMAND\r\n"); return; }
     words(EXEC,SLOT(i),catalog[i].size);
     if(checksum(EXEC,catalog[i].size)!=catalog[i].crc) { printf("ERR CRC\r\n"); return; }
+#ifdef MILIOS_GUI
+    gui_active=0;
+    xQueueReset(points);
+#endif
     running=i+1; cancel=0;
     REDRAW();
     printf("OK RUN %s\r\n",name);
@@ -158,6 +230,10 @@ static void command(char *cmd) {
 static void console(void *unused) {
     char input[48];
     unsigned n=0;
+#ifdef MILIOS_GUI
+    restore();
+    ui_init();
+#endif
     REDRAW();
     printf("MX01 READY\r\n");
     for(;;) {
@@ -179,10 +255,14 @@ static void console(void *unused) {
 }
 int main(void) {
     configASSERT(DDR_STATUS==1);
+#ifdef MILIOS_GUI
+    points=xQueueCreate(12,sizeof(u32));
+    configASSERT(points);
+#endif
     output=xSemaphoreCreateMutex();
     configASSERT(output);
-    configASSERT(xTaskCreateAffinitySet(execute,"mx",2048,NULL,1,2,&worker)==pdPASS);
-    configASSERT(xTaskCreateAffinitySet(console,"shell",768,NULL,2,1,NULL)==pdPASS);
+    configASSERT(xTaskCreateAffinitySet(execute,"mx",4096,NULL,1,2,&worker)==pdPASS);
+    configASSERT(xTaskCreateAffinitySet(console,"shell",4096,NULL,2,1,NULL)==pdPASS);
     vTaskStartScheduler();
     configASSERT(0);
 }
