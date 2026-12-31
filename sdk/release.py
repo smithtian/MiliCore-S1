@@ -33,8 +33,8 @@ with ZipFile(dest.with_suffix('.tmp'),'w',compression=ZIP_DEFLATED,compresslevel
         add(KERNEL/path,'sdk/kernel/'+Path(path).as_posix())
     for p in sorted((SDK/'examples').iterdir()):
         if p.is_dir():
-            build(p)
-            for ext in ['mci','elf']:
+            image=build(p)
+            for ext in [image.suffix[1:],'elf']:
                 add(p/'out'/('app.'+ext),f'prebuilt/{p.name}.{ext}')
     z.writestr('SHA256SUMS.txt','\n'.join(manifest)+'\n')
 dest.with_suffix('.tmp').replace(dest)

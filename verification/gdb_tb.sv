@@ -1,7 +1,8 @@
 // Live debugger target. Load the actual MC12 payload directly into simulated
 // DDR, bypassing the UART. Start halted at _start, with deterministic GPRs.
 `timescale 1ns/1ps
-module gdb_tb;
+module gdb_tb #(parameter DIV=651);
+ logic rx=1;
  logic clk=0,reset=1;
  always #5 clk=~clk;
  logic [47:0] command=0;
@@ -11,8 +12,8 @@ module gdb_tb;
  wire [64:0] req;
  wire [34:0] rsp;
  mig_memory model(clk,reset,req,rsp);
- soc #(.IMAGE("debug.hex"),.COMPACT(1)) dut(.clk(clk),.cold_reset(reset),
-   .pause_bus(1'b0),.rx(1'b1),.pins(32'hffffffff),.ddr_req(req),.ddr_rsp(rsp),
+ soc #(.IMAGE("debug.hex"),.COMPACT(1),.DIV(DIV)) dut(.clk(clk),.cold_reset(reset),
+   .pause_bus(1'b0),.rx(rx),.pins(32'hffffffff),.ddr_req(req),.ddr_rsp(rsp),
    .debug_cmd(loaded ? command : init_cmd),.debug_status(status));
  initial begin
    $readmemh("app.hex",model.memory);

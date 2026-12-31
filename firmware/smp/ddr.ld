@@ -13,5 +13,6 @@ SECTIONS {
  .ddr 0x40100000 (NOLOAD) : AT(0x40100000) {
    KEEP(*(.ddr .ddr.*)) . = ALIGN(16);
  }
+ ASSERT(!DEFINED(mc_shell_reserve) || . <= 0x40190000, "shell DDR data overlaps module arena")
  ASSERT(SIZEOF(.ddr)<=0x0fef0000, "DDR3 overflow")
 }

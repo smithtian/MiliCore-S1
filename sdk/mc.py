@@ -42,6 +42,9 @@ def setup():
 
 
 def create(dest, template):
+    if template in ('hello','pulse'):
+        shutil.copytree(SDK/'examples'/template,dest,ignore=shutil.ignore_patterns('out'))
+        return
     if dest.exists():
         raise ValueError('Destination already exists')
     shutil.copytree(SDK/'examples'/template, dest, ignore=shutil.ignore_patterns('out','.vscode'))
@@ -71,8 +74,8 @@ def create(dest, template):
 
 def build(project, debug=False):
     mode=json.loads((project/'milicore.json').read_text(encoding='utf-8-sig'))['os']
-    if mode not in ('bare','freertos'):
-        raise ValueError('os must be bare or freertos')
+    if mode not in ('bare','freertos','module'):
+        raise ValueError('os must be bare, freertos or module')
     if not ZIG.exists():
         raise ValueError('Run setup first')
     out=project/'out'
@@ -80,11 +83,15 @@ def build(project, debug=False):
     files=sorted(p for p in (project/'src').rglob('*') if p.suffix in ('.c','.cpp','.S'))
     if not files:
         raise ValueError('No source files in src/')
+    if mode=='module':
+        import apps
+        return apps.build(project,debug)
     files.extend([SDK/'hal.c',FW/'sdk.c',FW/'io.c',FW/'rtos/string.c'])
     flags=['-target','riscv32-freestanding-none','-mcpu=baseline_rv32+m+a-c','-g',
            '-O1' if debug else '-Oz','-ffreestanding','-fno-stack-protector','-fno-builtin',
            '-ffunction-sections','-fdata-sections']
     includes=[project/'include',project/'src',SDK,FW]
+    linker=FW/'smp/ddr.ld'
     if mode=='freertos':
         flags+=['-DMC_FREERTOS','-DDDR_EXEC']
         includes.extend([FW/'smp',FW/'rtos',KERNEL/'include'])
@@ -108,7 +115,7 @@ def build(project, debug=False):
         run(*args,cwd=project)
         objects.append(obj)
     (out/'compile_commands.json').write_text(json.dumps(commands,indent=2))
-    run(ZIG,'cc',*flags[:3],'-nostdlib','-Wl,--gc-sections','-Wl,-T,'+str(FW/'smp/ddr.ld'),
+    run(ZIG,'cc',*flags[:3],'-nostdlib','-Wl,--gc-sections','-Wl,-T,'+str(linker),
         *objects,'-o',out/'app.elf',cwd=project)
     run(ZIG,'objcopy','-O','binary',out/'app.elf',out/'app.bin')
     data=(out/'app.bin').read_bytes()
@@ -125,7 +132,7 @@ def main():
         p=sub.add_parser(name)
         if name=='new':
             p.add_argument('path',type=Path)
-            p.add_argument('-t','--template',choices=['blink','cpp','loopback','smp'],default='blink')
+            p.add_argument('-t','--template',choices=['blink','cpp','loopback','smp','shell','hello','pulse'],default='blink')
         if name in ('ram','flash','build'):
             p.add_argument('path',type=Path,nargs='?',default=Path.cwd())
             p.add_argument('--debug',action='store_true')
@@ -150,6 +157,8 @@ def main():
         run(sys.executable,ROOT/'scripts/gdb_server.py')
     else:
         image=build(a.path.resolve(),a.debug)
+        if a.cmd!='build' and image.suffix=='.mxe':
+            parser.error('Use sdk/apps.py put to install MX01 on the resident shell')
         if a.cmd!='build':
             flags=['--ram'] if a.cmd=='ram' else []
             if a.manual:
