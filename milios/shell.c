@@ -43,6 +43,23 @@ static int valid(const char *p) {
 }
 #ifdef MILIOS_GUI
 #include "files.h"
+#include "workspace.h"
+// Called only while idle and holding the console mutex. Emit RGB565 runs.
+static void capture_screen(void) {
+    unsigned mode=MC_VIDEO_STATUS&3;
+    if(mode<2) { printf("ERR SCREEN\r\n"); return; }
+    const volatile McPixel *p=MC_VIDEO_PAGE(mode);
+    printf("SCREEN 640 480\r\n");
+    unsigned runs=0;
+    for(unsigned i=0;i<640*480;) {
+        unsigned start=i,v=p[i++];
+        while(i<640*480 && i-start<65535 && p[i]==v) i++;
+        unsigned code=((i-start)<<16)|v;
+        for(int k=28;k>=0;k-=4) putch("0123456789abcdef"[(code>>k)&15]);
+        if(++runs==16 || i==640*480) { putch('\r'); putch('\n'); runs=0; }
+    }
+    printf("OK SCREEN\r\n");
+}
 static void restore(void) {
     mount_files();
     for(int i=0;i<SLOTS;i++) {
@@ -138,7 +155,7 @@ static void command(char *cmd) {
     if(*name) *name++=0;
     if(same(cmd,"help")) {
 #ifdef MILIOS_GUI
-        printf("files | save NAME | forget NAME | bars | home | 1-4 | ptr XXXYYYB\r\n");
+        printf("screen | clock HHMM | start | deskfiles | settings | about | files | save NAME | forget NAME | bars | home | 1-4 | ptr XXXYYYB\r\n");
 #endif
         printf("ls | put NAME | run NAME | stop | rm NAME | status | !\r\n"); return;
     }
@@ -155,6 +172,17 @@ static void command(char *cmd) {
         printf(running ? "OK STOP\r\n" : "ERR IDLE\r\n"); return;
     }
 #ifdef MILIOS_GUI
+    if(same(cmd,"clock")) {
+        for(int i=0;i<4;i++) if(name[i]<'0'||name[i]>'9') { printf("ERR TIME\r\n"); return; }
+        if(name[4] || name[2]>'5' || name[0]>'2' || (name[0]=='2' && name[1]>'3')) {
+            printf("ERR TIME\r\n"); return;
+        }
+        if(running) { printf("ERR BUSY\r\n"); return; }
+        local_time[0]=name[0]; local_time[1]=name[1]; local_time[2]=':';
+        local_time[3]=name[2]; local_time[4]=name[3];
+        if(MC_VIDEO_STATUS&2) workspace_draw();
+        printf("OK CLOCK\r\n"); return;
+    }
     char key[2]={0};
     if(same(cmd,"ptr")) {
         unsigned v=0,k=0;
@@ -170,20 +198,33 @@ static void command(char *cmd) {
             if(xQueueSend(points,&msg,0)!=pdPASS) { printf("ERR QUEUE\r\n"); return; }
             printf("OK PTR\r\n"); return;
         }
-        int slot=(MC_VIDEO_STATUS&2)?ui_point(x,y,click):0;
+        int slot=0;
+        if(MC_VIDEO_STATUS&2) {
+            cursor(x,y);
+            if(click) slot=workspace_click(x,y);
+        }
         if(slot<1 || slot>4) { printf("OK PTR\r\n"); return; }
         key[0]='0'+slot; cmd=key;
     }
 #endif
     if(running) { printf("ERR BUSY\r\n"); return; }
 #ifdef MILIOS_GUI
+    if(same(cmd,"screen")) { capture_screen(); return; }
     if(same(cmd,"files")) {
         for(unsigned k=0;k<6;k++) if(directory[k].size)
             printf("DISK %s %s %u\r\n",k<4?"APP":"DATA",directory[k].name,directory[k].size);
         printf(mounted?"OK FILES\r\n":"ERR FLASH\r\n"); return;
     }
     if(same(cmd,"forget")) {
-        printf(commit_file(name,0,0,1)?"OK FORGET\r\n":"ERR FLASH\r\n"); return;
+        int ok=commit_file(name,0,0,1);
+        if(ok && view==FILES && storage) workspace_draw();
+        printf(ok?"OK FORGET\r\n":"ERR FLASH\r\n"); return;
+    }
+    if(same(cmd,"start") || same(cmd,"deskfiles") || same(cmd,"settings") || same(cmd,"about")) {
+        view=same(cmd,"start")?START:same(cmd,"deskfiles")?FILES:same(cmd,"settings")?SETTINGS:ABOUT;
+        workspace_draw();
+        printf(view==START?"OK START\r\n":view==FILES?"OK DESKFILES\r\n":
+               view==SETTINGS?"OK SETTINGS\r\n":"OK ABOUT\r\n"); return;
     }
     if(same(cmd,"bars")) { MC_VIDEO_CONTROL=0; printf("OK BARS\r\n"); return; }
     if(same(cmd,"home")) { REDRAW(); printf("OK HOME\r\n"); return; }
@@ -210,6 +251,7 @@ static void command(char *cmd) {
     if(same(cmd,"save")) {
         int ok=checksum(SLOT(i),catalog[i].size)==catalog[i].crc &&
                commit_file(name,SLOT(i),catalog[i].size,1);
+        if(ok && view==FILES && storage) workspace_draw();
         printf(ok?"OK SAVE\r\n":"ERR FLASH\r\n"); return;
     }
 #endif

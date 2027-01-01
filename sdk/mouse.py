@@ -22,11 +22,19 @@ def main():
     window.resizable(False,False)
     canvas=tk.Canvas(window,width=640,height=480,bg='#091929',highlightthickness=0)
     canvas.pack()
-    for x in (32,328):
-        for y in (136,268):
-            canvas.create_rectangle(x,y,x+280,y+116,outline='#36556e',dash=(6,4))
-    canvas.create_text(320,62,text='请看开发板 HDMI 屏幕，此处只转发鼠标',fill='#9dd5cd')
-    status=canvas.create_text(320,440,text=args.port,fill='#91adc8')
+    for x in (8,120):
+        for k in range(3 if x==8 else 4):
+            y=18+k*102
+            canvas.create_rectangle(x,y,x+104,y+94,outline='#36556e',dash=(6,4))
+            if x==8:
+                canvas.create_text(x+52,y+46,text=['文件管理','个性设置','系统信息'][k],fill='#92b6cc')
+    canvas.create_text(428,176,text='MiliOS   /   2.7',fill='#68e7cd',font=('Segoe UI',22,'bold'))
+    canvas.create_text(428,222,text='请看 HDMI 显示器，在此区域移动鼠标',fill='#dce9ff')
+    canvas.create_text(428,252,text='左键打开    ·    右键停止应用',fill='#92b6cc')
+    canvas.create_rectangle(0,436,640,480,fill='#192e48',outline='')
+    for x,title in ((56,'开始'),(150,'文件管理'),(240,'个性设置'),(330,'系统信息')):
+        canvas.create_text(x,458,text=title,fill='#dce9ff')
+    status=canvas.create_text(460,362,text=args.port,fill='#91adc8')
     dot=canvas.create_oval(0,0,8,8,fill='#59e5bd')
     messages=queue.Queue()
     events=queue.Queue()
@@ -41,7 +49,17 @@ def main():
     def worker():
         try:
             with apps.connect(args.port) as port:
+                last_clock=''
                 while not closed.is_set():
+                    now=time.strftime('%H%M')
+                    if now!=last_clock:
+                        port.write(('clock '+now+'\n').encode('ascii'))
+                        try:
+                            while not apps.line(port).startswith('OK CLOCK'):
+                                pass
+                        except RuntimeError:
+                            pass
+                        last_clock=now
                     try:
                         msg=events.get_nowait()
                     except queue.Empty:

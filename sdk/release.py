@@ -5,16 +5,14 @@ import hashlib
 import subprocess as sp
 from mc import ROOT, SDK, KERNEL, REV, build
 
-dest=ROOT/'build/MiliCore-S1-SDK-2.6.zip'
+dest=ROOT/'build/MiliCore-S1-SDK-2.7.zip'
 if sp.check_output(['git','rev-parse','HEAD'],cwd=KERNEL,text=True).strip()!=REV:
     raise RuntimeError('Wrong kernel version')
 sp.run(['git','diff','--exit-code','HEAD'],cwd=KERNEL,check=True)
-from export_apps import export
 
-hardware=['board.bit','area.rpt','timing.rpt','route.rpt']
 if 'All user specified timing constraints are met.' not in (ROOT/'build/timing.rpt').read_text():
     raise RuntimeError('Check timing before packaging the FPGA image')
-export('MiliCore-S1-2.6',{'README.md':'V26.md',**{name:'build/'+name for name in hardware}})
+# Hardware stays on the released 2.6 bitstream.
 manifest=[]
 with ZipFile(dest.with_suffix('.tmp'),'w',compression=ZIP_DEFLATED,compresslevel=5) as z:
     def add(p, name=None):
@@ -38,7 +36,7 @@ with ZipFile(dest.with_suffix('.tmp'),'w',compression=ZIP_DEFLATED,compresslevel
     revision=ROOT/'build/LVGL-REV'
     revision.write_text(lvbuild.REV)
     add(revision,'build/lvgl/REV')
-    add(ROOT/'V26.md','START-HERE.md')
+    add(ROOT/'V27.md','START-HERE.md')
     for f in sorted(ROOT.glob('*.md')):
         add(f)
     for name in ('board.bit','area.rpt','timing.rpt','route.rpt','stage2.mci','ddr_app.elf',

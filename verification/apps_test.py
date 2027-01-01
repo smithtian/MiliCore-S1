@@ -11,7 +11,7 @@ from zipfile import ZipFile
 
 root=Path(__file__).resolve().parents[1]
 d=Path(tempfile.mkdtemp(prefix='MX test ',dir=root/'build'))
-for package in ('MiliOS-2.6','MiliSDK-2.6'):
+for package in ('MiliOS-2.7','MiliSDK-2.7'):
     with ZipFile(root/'build'/(package+'.zip')) as z:
         for row in z.read('SHA256SUMS.txt').decode().splitlines():
             digest,name=row.split('  ',1)
@@ -53,7 +53,7 @@ for name in ('hello','pulse','colors','counter'):
         raise AssertionError('CRC accepted')
     except ValueError:
         pass
-for cmd,name in [('save','hi'),('forget','hi'),('files',''),('bars',''),('home','')]:
+for cmd,name in [('save','hi'),('forget','hi'),('files',''),('start',''),('deskfiles',''),('settings',''),('about',''),('bars',''),('home','')]:
     link=Fake()
     link.lines=[('OK '+cmd.upper()+'\r\n').encode()]
     apps.request(link,cmd,name)

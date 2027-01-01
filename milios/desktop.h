@@ -163,27 +163,3 @@ static int ui_point(unsigned x,unsigned y,int click) {
     ui_present();
     return 0;
 }
-static void desktop(const Entry *apps,unsigned run) {
-    ui_clear();
-    for(int i=0;i<3;i++) block(panel,32+10*i,28+6*(i&1),7,26-6*(i&1),sea,3);
-    ui_label(76,33,"MiliOS   /   2.6");
-    caption(panel,452,33,"MiliCore  S1     4C",dim);
-    block(panel,32,77,576,1,0x294460,0);
-    caption(panel,32,99,"应用程序",sea);
-    caption(panel,506,99,run?"运行中":"桌面",dim);
-    const unsigned colors[]={0x67bdfb,0xffbe76,0x59e5bd,0xd0a4ff};
-    for(int i=0;i<4;i++) {
-        int x=32+296*(i%2),y=136+132*(i/2),used=apps[i].size!=0;
-        lv_obj_t *card=block(panel,x,y,280,116,run==i+1?0x16524e:ink,14);
-        lv_obj_t *icon=block(card,20,18,42,42,used?colors[i]:0x294460,10);
-        char key[2]={(char)('1'+i),0};
-        caption(icon,16,12,key,used?ink:dim);
-        caption(card,78,30,used?apps[i].name:"空",used?snow:dim);
-        caption(card,22,78,run==i+1?"正在运行":used?"点击打开":"等待安装",used?colors[i]:dim);
-        if(used) hit(card,i+1);
-    }
-    block(panel,32,414,576,1,0x294460,0);
-    caption(panel,32,439,"1 - 4    Run         Stop    Exit         Bars    Test",dim);
-    caption(panel,528,439,"RGB565",sea);
-    ui_present();
-}

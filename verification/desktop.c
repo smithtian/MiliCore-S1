@@ -12,6 +12,7 @@ typedef struct {char name[16]; unsigned size,crc;} Entry;
 #define main nor_test
 #include "files.c"
 #undef main
+#include "workspace.h"
 #include "../sdk/examples/counter/src/main.c"
 static int not_stopping(void) { return 0; }
 static int click_index;
@@ -31,7 +32,7 @@ static int test_events(void) {
 static const McGui gui={{1,0,0,0,not_stopping},0x3632474d,
     ui_clear,ui_window,ui_label,ui_button,ui_present,test_events,data_load,data_save,data_remove};
 int main(void) {
-    Entry apps[4]={{"hello",1,0},{"pulse",1,0},{"colors",1,0},{0}};
+    Entry apps[4]={{0},{"pulse",1,0},{"colors",1,0},{"counter",896,0}};
     McFrame f=mc_begin();
     mc_rect(f,-2,-1,5,2,0xffff);
     assert(f.pixels[2]==65535 && !f.pixels[3] && !f.pixels[640]);
@@ -50,13 +51,33 @@ int main(void) {
     ui_init();
     desktop(apps,0);
     assert(control==2);
-    assert(ui_point(120,165,1)==1);
-    assert(ui_point(480,310,1)==0);
-    desktop(apps,3);
-    assert(control==3 && draw_count==2);
+    assert(workspace_click(170,44)==4);
+    assert(workspace_click(170,160)==3);
+    assert(workspace_click(480,310)==0);
     FILE *fp=fopen("desktop.raw","wb");
     assert(fp && fwrite(pages[0],sizeof(pages[0]),1,fp)==1);
     assert(fclose(fp)==0);
+    workspace_click(56,458);
+    assert(view==START && workspace_click(110,110)==4);
+    workspace_click(47,302);
+    assert(view==FILES && workspace_click(190,165)==2);
+    unsigned frames=draw_count;
+    workspace_click(300,129);
+    assert(storage==1 && draw_count==frames+1);
+    assert(MC_VIDEO_PAGE(control)[124*640+260]==color(MINT));
+    workspace_click(140,129);
+    assert(storage==0 && draw_count==frames+2);
+    assert(MC_VIDEO_PAGE(control)[124*640+120]==color(MINT));
+    workspace_click(530,78);
+    assert(view==HOME);
+    workspace_click(240,458);
+    assert(view==SETTINGS);
+    workspace_click(294,229);
+    assert(theme==1 && view==HOME);
+    workspace_click(50,249);
+    assert(view==ABOUT);
+    workspace_click(530,78);
+    assert(view==HOME);
     ui_clear();
     ui_window(32,32,400,280,"First");
     ui_button(22,84,120,"Test",7);
