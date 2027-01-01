@@ -1,0 +1,203 @@
+{
+  "name": "milios-studio",
+  "displayName": "MiliOS Studio",
+  "publisher": "milicore",
+  "version": "0.1.0",
+  "description": "MiliCore-S1 MX01 应用开发、串口下载、VNC 与 RISC-V 硬件调试",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Debuggers",
+    "Programming Languages"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "workspaceContains:milicore.json",
+    "onDebugResolve:milios",
+    "onCommand:milios.design"
+  ],
+  "extensionKind": [
+    "ui"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "extensionDependencies": [
+    "ms-vscode.cpptools"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "milios.create",
+        "title": "新建应用",
+        "category": "MiliOS"
+      },
+      {
+        "command": "milios.setup",
+        "title": "初始化 SDK",
+        "category": "MiliOS"
+      },
+      {
+        "command": "milios.connect",
+        "title": "连接开发板",
+        "category": "MiliOS"
+      },
+      {
+        "command": "milios.refresh",
+        "title": "刷新板卡状态",
+        "category": "MiliOS",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "milios.build",
+        "title": "编译应用",
+        "category": "MiliOS"
+      },
+      {
+        "command": "milios.upload",
+        "title": "下载到 RAM",
+        "category": "MiliOS"
+      },
+      {
+        "command": "milios.run",
+        "title": "编译并运行",
+        "category": "MiliOS"
+      },
+      {
+        "command": "milios.stop",
+        "title": "停止板上应用",
+        "category": "MiliOS"
+      },
+      {
+        "command": "milios.debug",
+        "title": "启动源码调试",
+        "category": "MiliOS"
+      },
+      {
+        "command": "milios.vnc",
+        "title": "打开远程桌面",
+        "category": "MiliOS"
+      },
+      {
+        "command": "milios.output",
+        "title": "显示输出",
+        "category": "MiliOS"
+      },
+      {
+        "command": "milios.config",
+        "title": "选择 RISC-V GDB",
+        "category": "MiliOS"
+      },
+      {
+        "command": "milios.guide",
+        "title": "打开使用指南",
+        "category": "MiliOS"
+      },
+      {
+        "command": "milios.cancel",
+        "title": "断开调试并恢复运行",
+        "category": "MiliOS"
+      },
+      {
+        "command": "milios.open",
+        "title": "打开应用项目",
+        "category": "MiliOS"
+      },
+      {
+        "command": "milios.design",
+        "title": "打开窗体设计器",
+        "category": "MiliOS"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "milios-studio",
+          "title": "MiliOS Studio",
+          "icon": "chip.svg"
+        }
+      ]
+    },
+    "views": {
+      "milios-studio": [
+        {
+          "id": "milios.panel",
+          "name": "应用开发",
+          "type": "tree"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "milios.refresh",
+          "when": "view == milios.panel",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "MiliOS Studio",
+      "properties": {
+        "milios.python": {
+          "type": "string",
+          "default": "python",
+          "scope": "machine",
+          "description": "Python 3.10+ 可执行文件"
+        },
+        "milios.vivado": {
+          "type": "string",
+          "default": "C:/Xilinx/Vivado/2021.1/bin/vivado.bat",
+          "scope": "machine",
+          "description": "Vivado 批处理入口"
+        },
+        "milios.gdb": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "RISC-V GDB 的绝对路径"
+        },
+        "milios.sdkRoot": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "外部 MiliCore SDK 根目录，可留空使用内置 SDK"
+        }
+      }
+    },
+    "debuggers": [
+      {
+        "type": "milios",
+        "label": "MiliOS · MX01",
+        "languages": [
+          "c"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "properties": {}
+          }
+        },
+        "initialConfigurations": [
+          {
+            "name": "MiliOS · 应用调试",
+            "type": "milios",
+            "request": "launch"
+          }
+        ]
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "milios.build",
+        "key": "ctrl+shift+b",
+        "when": "milios.project && !inDebugMode"
+      }
+    ]
+  }
+}

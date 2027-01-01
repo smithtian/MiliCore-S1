@@ -1,0 +1,41 @@
+{
+  "title": "MiliOS Studio",
+  "controls": [
+    {
+      "type": "label",
+      "x": 36,
+      "y": 78,
+      "text": "My first MiliOS window"
+    },
+    {
+      "type": "value",
+      "x": 36,
+      "y": 118,
+      "text": "Level"
+    },
+    {
+      "type": "button",
+      "x": 36,
+      "y": 168,
+      "w": 108,
+      "id": 1,
+      "text": "Up"
+    },
+    {
+      "type": "button",
+      "x": 164,
+      "y": 168,
+      "w": 108,
+      "id": 2,
+      "text": "Reset"
+    },
+    {
+      "type": "button",
+      "x": 292,
+      "y": 168,
+      "w": 108,
+      "id": 3,
+      "text": "Exit"
+    }
+  ]
+}

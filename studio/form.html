@@ -1,0 +1,81 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-#NONCE#'">
+<style>
+*{box-sizing:border-box}body{max-width:930px;margin:26px auto;padding:0 24px;color:var(--vscode-foreground)}
+header,nav,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid var(--vscode-panel-border);padding-bottom:14px}
+h2{margin:0;font-size:19px}small,#state{color:var(--vscode-descriptionForeground)}
+button,input{font:inherit;color:inherit;border:1px solid var(--vscode-panel-border);padding:7px 12px;border-radius:4px}
+button{cursor:pointer;background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground)}
+button:hover{filter:brightness(1.18)}#save{background:var(--vscode-button-background);color:var(--vscode-button-foreground)}
+nav{margin:18px 0}main{display:flex;gap:22px;flex-wrap:wrap}.mat{padding:20px;background:radial-gradient(#2b4662 1px,transparent 1px) 0 0/12px 12px,#081525;border-radius:8px;overflow:auto}
+#form{position:relative;width:448px;height:296px;border-radius:14px;background:#10243a;color:#f1f7fc;font:16px "Segoe UI",sans-serif;overflow:hidden}
+#bar{padding:12px 16px;background:#24405c;height:46px;white-space:pre}
+#bar:after{content:"−     ×";position:absolute;right:22px;color:#cee7ff}
+.ctrl{position:absolute;cursor:move;user-select:none;white-space:pre;touch-action:none}
+.button{background:#59e5bd;color:#10243a;border-radius:9px;height:42px;padding:11px 14px}
+.sel{outline:2px solid #74baff;outline-offset:3px}aside{flex:1;min-width:195px}label{display:block;flex:1;margin:0 0 12px}
+input{display:block;color:var(--vscode-input-foreground);background:var(--vscode-input-background);width:100%;min-width:60px;margin-top:5px}
+aside hr{border:none;border-top:1px solid var(--vscode-panel-border);margin:15px 0}p{line-height:1.7}
+</style></head><body>
+<header><div><h2>窗体设计器</h2><small>MX01　 /　448 × 296　 /　RGB565</small></div>
+<button id="save">保存并生成 C 代码</button></header>
+<nav><button id="label">＋ 文本</button><button id="button">＋ 按钮</button><button id="value">＋ 数值</button><span id="state">拖动控件调整位置</span></nav>
+<main><section class="mat"><div id="form"><div id="bar"></div></div></section>
+<aside><label>窗口标题<input id="title"></label><hr>
+<div id="props"><label>控件文字<input id="text"></label><div class="row"><label>X<input id="x" type="number"></label><label>Y<input id="y" type="number"></label></div>
+<div class="row" id="buttonFields"><label>宽度<input id="w" type="number"></label><label>事件 ID<input id="id" type="number"></label></div>
+<button id="remove">删除控件</button></div></aside></main>
+<p>在 src/main.c 中处理按钮事件。数值控件显示 level 的个位数。<br><small>预览字体与板上可能有差异。请先保存布局，再编译运行。</small></p>
+<script nonce="#NONCE#">
+const api=acquireVsCodeApi(), $=id=>document.getElementById(id);
+let data,index=0;
+function dirty(){$('state').textContent='尚未保存'}
+function props(){
+ const c=data.controls[index];$('props').hidden=!c;
+ if(!c)return;
+ $('buttonFields').style.display=c.type==='button'?'flex':'none';
+ for(const k of ['text','x','y','w','id'])$(k).value=c[k]??'';
+}
+function draw(){
+ $('bar').textContent=data.title;
+ document.querySelectorAll('.ctrl').forEach(el=>el.remove());
+ data.controls.forEach((c,i)=>{
+   const el=document.createElement('div');
+   el.className='ctrl '+c.type+(index===i?' sel':'');
+   el.textContent=c.text+(c.type==='value'?'  0':'');
+   if(c.type==='button')el.style.width=c.w+'px';
+   const position=()=>{el.style.left=c.x+'px';el.style.top=c.y+'px'};
+   position();
+   el.onpointerdown=e=>{
+     index=i;props();document.querySelector('.sel')?.classList.remove('sel');el.classList.add('sel');
+     el.setPointerCapture(e.pointerId);
+     const dx=e.clientX-c.x, dy=e.clientY-c.y;
+     el.onpointermove=m=>{
+       c.x=Math.max(0,Math.min(448-Math.max(24,el.offsetWidth),Math.round(m.clientX-dx)));
+       c.y=Math.max(46,Math.min(c.type==='button'?254:272,Math.round(m.clientY-dy)));
+       position();props();dirty();
+     };
+     el.onlostpointercapture=()=>el.onpointermove=null;
+   };
+   $('form').append(el);
+ });
+}
+window.addEventListener('message',({data:m})=>{
+ if(m.form){data=m.form;$('title').value=data.title;draw();props()}
+ if(m.status)$('state').textContent=m.status;
+});
+$('title').oninput=e=>{data.title=e.target.value;dirty();draw()};
+for(const k of ['text','x','y','w','id'])$(k).oninput=e=>{
+ data.controls[index][k]=k==='text'?e.target.value:Number(e.target.value);dirty();draw()
+};
+for(const type of ['label','button','value'])$(type).onclick=()=>{
+ let id=1;while(data.controls.some(c=>c.id===id))id++;
+ const c={type,text:type==='button'?'Button':type==='value'?'Level':'Label',x:20,y:52};
+ if(type==='button')Object.assign(c,{id,w:104});
+ index=data.controls.push(c)-1;dirty();draw();props()
+};
+$('remove').onclick=()=>{data.controls.splice(index,1);index=0;dirty();draw();props()};
+$('save').onclick=()=>api.postMessage({form:data});
+api.postMessage({ready:true});
+</script></body></html>
