@@ -307,6 +307,10 @@ static void workspace_draw(void) {
     if(view==START) menu();
     else if(view>=FILES) workspace_panel();
     if(mc_present(target)) {
+#ifdef MC_ETHERNET
+        desk_slot=active_app?0:view+1;
+        BARRIER();
+#endif
         draw_count++;
         cursor_page.pixels=0;
         cursor(cx,cy);

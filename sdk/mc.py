@@ -118,6 +118,8 @@ def build(project, debug=False):
         obj=out/f'{i}.o'
         cpp=src.suffix=='.cpp'
         args=[str(ZIG),'c++' if cpp else 'cc',*flags]
+        if config.get('ethernet') and not debug and src.is_relative_to(project/'src'):
+            args+=['-O2']
         if cpp:
             args+=['-std=c++17','-fno-exceptions','-fno-rtti','-nostdinc++']
         args+=['-c',str(src),'-o',str(obj)]

@@ -5,7 +5,7 @@ import hashlib
 import subprocess as sp
 from mc import ROOT, SDK, KERNEL, REV, build
 
-dest=ROOT/'build/MiliCore-S1-SDK-2.8.zip'
+dest=ROOT/'build/MiliCore-S1-SDK-2.8.1.zip'
 if sp.check_output(['git','rev-parse','HEAD'],cwd=KERNEL,text=True).strip()!=REV:
     raise RuntimeError('Wrong kernel version')
 sp.run(['git','diff','--exit-code','HEAD'],cwd=KERNEL,check=True)

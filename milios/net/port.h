@@ -3,7 +3,7 @@
 #include "lwip/pbuf.h"
 #define ETH_REG(off) REG(0x20006000u+(off))
 static QueueHandle_t controls;
-static volatile unsigned vnc_enabled,net_ready;
+static volatile unsigned net_ready;
 u32_t sys_now(void) { return xTaskGetTickCount(); }
 
 static void net_key(unsigned key) {

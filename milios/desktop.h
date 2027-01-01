@@ -11,8 +11,18 @@ static lv_indev_data_t pointer;
 static lv_obj_t *panel,*windows[4],*tabs[4];
 static int action,window_count;
 static volatile unsigned draw_count;
+#ifdef MC_ETHERNET
+#include <string.h>
+static volatile unsigned online,vnc_enabled,desk_slot,dirty_generation,dirty_top,dirty_bottom;
+static int partial_draw;
+static unsigned first_line,last_line;
+#endif
 static const unsigned ink=0x10243a, sea=0x59e5bd, snow=0xf1f7fc, dim=0xa6bfd5;
 static void flush(lv_disp_drv_t *d,const lv_area_t *a,lv_color_t *src) {
+#ifdef MC_ETHERNET
+    if((unsigned)a->y1<first_line) first_line=a->y1;
+    if((unsigned)a->y2+1>last_line) last_line=a->y2+1;
+#endif
     int width=a->x2-a->x1+1;
     for(int y=a->y1;y<=a->y2;y++,src+=width) {
         int x=0;
@@ -58,15 +68,18 @@ static lv_obj_t *block(lv_obj_t *base,int x,int y,int w,int h,unsigned color,int
     lv_obj_set_style_bg_color(o,lv_color_hex(color),0);
     return o;
 }
-static void caption(lv_obj_t *o,int x,int y,const char *s,unsigned color) {
+static const lv_font_t *ui_font(const char *s) {
+    while(*s && (unsigned char)*s<128) s++;
+    return *s?&mc_font:&lv_font_montserrat_16;
+}
+static lv_obj_t *caption(lv_obj_t *o,int x,int y,const char *s,unsigned color) {
     lv_obj_t *l=lv_label_create(o);
     lv_obj_clear_flag(l,LV_OBJ_FLAG_CLICKABLE);
-    const char *q=s;
-    while(*q && (unsigned char)*q<128) q++;
-    lv_obj_set_style_text_font(l,*q?&mc_font:&lv_font_montserrat_16,0);
+    lv_obj_set_style_text_font(l,ui_font(s),0);
     lv_obj_set_style_text_color(l,lv_color_hex(color),0);
     lv_label_set_text(l,s);
     lv_obj_set_pos(l,x,y);
+    return l;
 }
 static void clicked(lv_event_t *e) {
     action=(int)(intptr_t)lv_event_get_user_data(e);
@@ -114,6 +127,10 @@ static void cursor(int x,int y) {
     unsigned page=MC_VIDEO_STATUS&3;
     if(page<2) { cursor_page.pixels=0; return; }
     cursor_page.mode=page;
+#ifdef MC_ETHERNET
+    // The viewer already has a local pointer. Avoid sending a second cursor.
+    if(vnc_enabled) { cursor_page.pixels=0; cx=x; cy=y; return; }
+#endif
     cursor_page.pixels=MC_VIDEO_PAGE(page);
     cx=x; cy=y;
     for(int j=0;j<16 && y+j<480;j++) for(int i=0;i<12 && x+i<640;i++) {
@@ -125,14 +142,31 @@ static void cursor(int x,int y) {
 static void ui_present(void) {
     target=mc_begin();
     if(!target.pixels) return;
+#ifdef MC_ETHERNET
+    first_line=480; last_line=0;
+    if(partial_draw) mc_copy_front(target);
+    else
+#endif
     lv_obj_invalidate(lv_scr_act());
     lv_refr_now(NULL);
     if(mc_present(target)) {
+#ifdef MC_ETHERNET
+        desk_slot=0;
+        dirty_generation=0;
+        if(partial_draw && online && last_line>first_line) {
+            dirty_top=first_line; dirty_bottom=last_line;
+            BARRIER();
+            dirty_generation=draw_count+1;
+        }
+#endif
         draw_count++;
         cursor_page.pixels=0;
         cursor(cx,cy);
     }
 }
+#ifdef MC_ETHERNET
+#include "net/layout.h"
+#endif
 // Movement only touches the saved cursor patch. Clicks pass through LVGL hit testing.
 static int ui_point(unsigned x,unsigned y,int click) {
     cursor(x,y);
@@ -146,6 +180,9 @@ static int ui_point(unsigned x,unsigned y,int click) {
     }
     int a=action;
     if(a>=0) return a;
+#ifdef MC_ETHERNET
+    layout_valid=0;
+#endif
     int k=(-a)%10;
     if(k>=window_count || !windows[k]) return 0;
     if(a<=-30) {

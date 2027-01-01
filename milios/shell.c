@@ -132,7 +132,12 @@ static int stopping(void) { return cancel!=0; }
 static void sleep_ms(u32 ms) { vTaskDelay(ms ? ms:1); }
 #ifdef MILIOS_GUI
 static const McGui extensions={{1,line,mc_led,sleep_ms,stopping},0x3632474d,
-    ui_clear,ui_window,ui_label,ui_button,ui_present,poll_gui,data_load,data_save,data_remove};
+#ifdef MC_ETHERNET
+    begin_layout,add_window,add_label,add_button,finish_layout,
+#else
+    ui_clear,ui_window,ui_label,ui_button,ui_present,
+#endif
+    poll_gui,data_load,data_save,data_remove};
 #define api extensions.base
 #else
 static const McApi api={1,line,mc_led,sleep_ms,stopping};
@@ -172,7 +177,10 @@ static void command(char *cmd) {
                 if(id!=0 && id!=65535) printf("PHY %u %04x %04x BMSR=%04x STAT=%04x\r\n",
                     phy,id,md_read(phy,3),md_read(phy,1),md_read(phy,26));
             }
-        } else if(same(name,"on")) vnc_enabled=1;
+        } else if(same(name,"on")) {
+            vnc_enabled=1;
+            if(!running && cursor_page.pixels) cursor(cx,cy);
+        }
         else if(same(name,"off")) { vnc_enabled=0; xQueueReset(controls); }
         else if(*name) { printf("ERR VNC\r\n");return; }
         printf("OK VNC %s ready=%u viewer=%u rx=%u tx=%u flags=%x\r\n",
@@ -281,6 +289,9 @@ static void command(char *cmd) {
     words(EXEC,SLOT(i),catalog[i].size);
     if(checksum(EXEC,catalog[i].size)!=catalog[i].crc) { printf("ERR CRC\r\n"); return; }
 #ifdef MILIOS_GUI
+#ifdef MC_ETHERNET
+    layout_valid=recording=replay=0;
+#endif
     gui_active=0;
     xQueueReset(points);
 #endif

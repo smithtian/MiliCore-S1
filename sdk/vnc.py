@@ -7,6 +7,7 @@ import tkinter as tk
 
 HOST='192.168.1.50'
 PORT=5900
+CACHE=0x4d434331  # Optional MiliCore full-frame cache extension
 KEYS={'Escape':0xff1b,'F1':0xffbe,'F2':0xffbf,'F3':0xffc0,'F4':0xffc1,'Home':0xff50}
 KEYS.update({str(i):48+i for i in range(1,5)})
 
@@ -15,6 +16,7 @@ class Viewer:
     def __init__(self,link):
         self.link=link
         self.reader=link.makefile('rb')
+        self.cache={}
         self.frame=bytearray(640*480*2)
 
     def read(self,size):
@@ -39,7 +41,7 @@ class Viewer:
             raise ValueError('屏幕尺寸不匹配')
         name=self.read(length).decode('utf8','replace')
         fmt=struct.pack('>BBBBHHHBBBxxx',16,16,0,1,31,63,31,11,5,0)
-        self.link.sendall(bytes(4)+fmt+struct.pack('>BBHii',2,0,2,5,0))
+        self.link.sendall(bytes(4)+fmt+struct.pack('>BBHiii',2,0,3,5,0,CACHE))
         return name
 
     def request(self,incremental=True):
@@ -53,12 +55,24 @@ class Viewer:
 
     def update(self):
         kind,_,count=struct.unpack('>BBH',self.read(4))
-        if kind!=0 or count>1:
+        if kind!=0 or count>2:
             raise ValueError('未知帧消息')
+        self.dirty=None
+        store=0
         for _ in range(count):
             x,y,w,h,enc=struct.unpack('>HHHHi',self.read(12))
+            if enc==CACHE:
+                if not (1<=x<=5 and y in (0,1) and w==h==0):
+                    raise ValueError('缓存编号错误')
+                if y:
+                    self.frame[:]=self.cache[x]
+                    self.dirty=(0,0,640,480)
+                else:
+                    store=x
+                continue
             if x+w>640 or y+h>480 or enc not in (0,5):
                 raise ValueError('矩形越界')
+            self.dirty=(x,y,w,h)
             step=16 if enc==5 else 640
             for j in range(y,y+h,step):
                 for i in range(x,x+w,step):
@@ -73,6 +87,8 @@ class Viewer:
                     for row in range(height):
                         a=2*((j+row)*640+i)
                         self.frame[a:a+2*width]=data[row*2*width:(row+1)*2*width]
+        if store:
+            self.cache[store]=bytes(self.frame)
         return bytes(self.frame)
 
 
@@ -88,7 +104,8 @@ def main():
     tk.Label(root,textvariable=status,bg='#101c32',fg='#68e7cd',pady=8).pack()
     canvas=tk.Canvas(root,width=640,height=480,bg='#081628',highlightthickness=0)
     canvas.pack()
-    image=canvas.create_image(0,0,anchor='nw')
+    photo=tk.PhotoImage(width=640,height=480)
+    canvas.create_image(0,0,anchor='nw',image=photo)
     bottom=tk.Frame(root,bg='#101c32')
     bottom.pack(fill='x')
     def send(method,*args):
@@ -100,6 +117,7 @@ def main():
     def run(token):
         try:
             with socket.create_connection((HOST,PORT),timeout=6,source_address=('192.168.1.100',0)) as s:
+                s.setsockopt(socket.IPPROTO_TCP,socket.TCP_NODELAY,1)
                 s.settimeout(90)
                 v=Viewer(s)
                 v.hello()
@@ -108,8 +126,14 @@ def main():
                 while token==epoch[0]:
                     frame=v.update()
                     s.settimeout(None)
-                    events.put((token,'frame',frame))
                     v.request()
+                    if v.dirty:
+                        x,y,w,h=v.dirty
+                        src=memoryview(frame).cast('H')
+                        rgb=b''.join(palette[p] for j in range(y,y+h)
+                                     for p in src[j*640+x:j*640+x+w])
+                        ppm=f'P6\n{w} {h}\n255\n'.encode()+rgb
+                        events.put((token,'frame',(x,y,ppm)))
         except Exception as e:
             events.put((token,'error',str(e)))
     def connect():
@@ -125,7 +149,12 @@ def main():
                   fg='#eff8ff',bg='#213856').pack(side='left',padx=3,pady=6)
     tk.Button(bottom,text='重新连接',command=connect).pack(side='right',padx=6)
     root.bind('<KeyPress>',lambda e:send('key',KEYS[e.keysym]) if e.keysym in KEYS else None)
-    canvas.bind('<Button-1>',lambda e:send('click',e.x,e.y))
+    def click(e):
+        if live[0]:
+            send('click',e.x,e.y)
+            ring=canvas.create_oval(e.x-9,e.y-9,e.x+9,e.y+9,outline='#60ffda',width=2)
+            root.after(160,canvas.delete,ring)
+    canvas.bind('<Button-1>',click)
     canvas.bind('<Button-3>',lambda e:send('key',KEYS['Escape']))
     palette=[bytes([(i>>11)*255//31,((i>>5)&63)*255//63,(i&31)*255//31]) for i in range(65536)]
     def poll():
@@ -139,12 +168,12 @@ def main():
                 live[0]=None
                 status.set('连接失败    '+obj[:60])
             else:
-                rgb=b''.join(palette[i] for i in memoryview(obj).cast('H'))
-                canvas.photo=tk.PhotoImage(data=b'P6\n640 480\n255\n'+rgb,format='PPM')
-                canvas.itemconfigure(image,image=canvas.photo)
+                x,y,ppm=obj
+                patch=tk.PhotoImage(data=ppm,format='PPM')
+                photo.tk.call(str(photo),'copy',str(patch),'-to',x,y)
                 root.title("MiliOS   /   VNC   ·   "+HOST)
                 status.set('MiliOS     /     '+HOST+'     ·     640 × 480     ·     右键停止应用')
-        root.after(30,poll)
+        root.after(10,poll)
     connect()
     poll()
     root.mainloop()

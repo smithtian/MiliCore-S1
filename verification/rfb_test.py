@@ -41,3 +41,27 @@ with socket.socket() as listener:
     assert image.getpixel((0,0))[0]>245 and image.getpixel((639,479))[1]>245
     assert m.events(1)==0xffbe and m.events(0)==(170<<16)+48
     print('PASS RFB client framebuffer, keyboard and pointer')
+
+# Check exact cache hits, then mutate one pixel in a previously cached view.
+sys.path.insert(0,str(root/'sdk'))
+from vnc import Viewer
+m.start(frame)
+with socket.socket() as listener:
+    listener.bind(('127.0.0.1',0))
+    listener.listen()
+    t=threading.Thread(target=serve,daemon=True)
+    t.start()
+    with socket.create_connection(listener.getsockname(),timeout=5) as conn:
+        viewer=Viewer(conn)
+        viewer.hello()
+        viewer.request(False)
+        assert viewer.update()==frame and viewer.cache[1]==frame
+        menu=bytes([31,0])*640*480
+        changed=bytes([12,13])+menu[2:]
+        for slot,data in [(2,menu),(1,frame),(2,changed),(1,frame),(2,changed)]:
+            m.change(slot,data)
+            viewer.request()
+            assert viewer.update()==data and viewer.cache[slot]==data
+        viewer.reader.close()
+    t.join(2)
+    print('PASS cached RGB565 frames and invalidation')

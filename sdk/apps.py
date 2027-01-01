@@ -115,8 +115,9 @@ def request(port,action,name='',image=None,emit=print):
             chunk=image[pos:pos+16]
             if port.write(chunk)!=len(chunk):
                 raise IOError('Short serial write')
+    deadline=time.monotonic()+(60 if action in ('save','forget') else 20)
     while True:
-        reply=line(port,60 if action in ('save','forget') else 20)
+        reply=line(port,deadline-time.monotonic())
         emit(reply)
         if reply.split()[:2]==['OK',action.upper()]:
             return

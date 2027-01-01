@@ -13,7 +13,7 @@ static const unsigned char mac_address[6]={2,0x4d,0x43,0x53,1,0x50};
 static unsigned char batch[1460];
 static unsigned batched;
 static unsigned last_rx;
-static volatile unsigned online;
+
 static volatile unsigned rx_packets,tx_packets;
 
 static err_t setup_netif(struct netif *n) {
@@ -53,6 +53,7 @@ static err_t accept_viewer(void *ctx,struct tcp_pcb *pcb,err_t err) {
     if(viewer || err!=ERR_OK || !ip_addr_cmp(&pcb->remote_ip,&allowed)) {
         tcp_abort(pcb);return ERR_ABRT;
     }
+    tcp_nagle_disable(pcb);
     viewer=pcb;batched=0;online=1;last_rx=sys_now();
     tcp_recv(pcb,receive_tcp);tcp_err(pcb,gone);
     ip_set_option(pcb,SOF_KEEPALIVE);
