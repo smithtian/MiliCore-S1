@@ -17,3 +17,15 @@ void *memmove(void *d,const void *s,size_t n) {
     while(n) { n--; x[n]=y[n]; }
     return d;
 }
+int strncmp(const char *a,const char *b,size_t n) {
+    while(n && *a && *a==*b) { n--; a++; b++; }
+    return n ? (unsigned char)*a-(unsigned char)*b:0;
+}
+int atoi(const char *p) {
+    unsigned n=0;
+    while(*p==' ' || *p=='\t') p++;
+    int negative=*p=='-';
+    if(negative || *p=='+') p++;
+    while(*p>='0' && *p<='9') n=n*10+(*p++-'0');
+    return negative?(int)(0u-n):(int)n;
+}

@@ -71,6 +71,7 @@ def main():
     group.add_argument('--stage2',action='store_true',help='Install the MC12 loader in a legacy slot; requires v1.2 hardware')
     group.add_argument('--ddr',action='store_true',help='Build SMP for DDR (default); requires the installed MC12 loader')
     group.add_argument('--bram',action='store_true',help='Build v1.1 SMP in a legacy slot (replaces the active loader on next boot)')
+    parser.add_argument('--embedded',action='store_true',help='Select the embedded MC12 loader (RAM only)')
     parser.add_argument('--bootstrap',action='store_true',help='Temporarily load stage 2 first (DDR RAM trials only)')
     group.add_argument('--amp',action='store_true',help='Build the legacy v1.0 AMP application instead of SMP')
     group.add_argument('--hello',action='store_true',help='Build the standalone UART example')
@@ -96,6 +97,8 @@ def main():
     ddr=image[:4]==b'MC12'
     if (ddr_package if ddr else package)(image[12:])!=image:
         raise ValueError('Invalid application header, length or CRC32')
+    if args.embedded and (not ddr or not args.ram or args.bootstrap):
+        parser.error('--embedded needs an MC12 image and --ram without --bootstrap')
     if args.bootstrap:
         if not (ddr and args.ram):
             parser.error('--bootstrap requires --ram and an MC12 application')
@@ -104,6 +107,10 @@ def main():
     print(f'{path.name} -> {args.port} at 115200 8N1',flush=True)
     with serial.Serial(args.port,115200,timeout=0.1,write_timeout=5+len(image)/10000) as port:
         enter(port,args.manual)
+        if args.embedded:
+            time.sleep(.35)
+            port.write(b'G')
+            expect(port,b'MC08 OK',6)
         if args.bootstrap:
             upload(port,loader)
         if ddr:

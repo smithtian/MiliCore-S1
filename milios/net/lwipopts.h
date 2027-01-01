@@ -1,0 +1,37 @@
+#pragma once
+#define NO_SYS 1
+#define LWIP_SOCKET 0
+#define LWIP_NETCONN 0
+#define LWIP_IPV6 0
+#define LWIP_IPV4 1
+#define LWIP_NETIF_LOOPBACK 0
+#define LWIP_DNS 0
+#define LWIP_DHCP 0
+#define LWIP_UDP 0
+#define LWIP_RAW 0
+#define LWIP_TCP 1
+#define LWIP_ICMP 1
+#define LWIP_ARP 1
+#define ETHARP_SUPPORT_STATIC_ENTRIES 1
+#define LWIP_TIMERS 1
+#define LWIP_STATS 0
+#define LWIP_SINGLE_NETIF 1
+#define LWIP_NETIF_HOSTNAME 0
+#define IP_REASSEMBLY 0
+#define IP_FRAG 0
+#define LWIP_NETIF_TX_SINGLE_PBUF 1
+#define MEM_ALIGNMENT 4
+#define MEM_SIZE (192*1024)
+#ifdef __riscv
+#define LWIP_RAM_HEAP_POINTER ((void*)0x40300000u)
+#endif
+#define MEMP_MEM_MALLOC 1
+#define TCP_MSS 1460
+#define TCP_WND (8*TCP_MSS)
+#define TCP_SND_BUF (12*TCP_MSS)
+#define TCP_SND_QUEUELEN 48
+#define TCP_QUEUE_OOSEQ 0
+#define LWIP_TCP_TIMESTAMPS 0
+#define TCP_LISTEN_BACKLOG 1
+#define LWIP_TCP_KEEPALIVE 1
+#define SYS_LIGHTWEIGHT_PROT 0

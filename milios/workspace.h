@@ -1,4 +1,9 @@
 #pragma once
+#ifdef MC_ETHERNET
+#define DESK_VERSION "2.8"
+#else
+#define DESK_VERSION "2.7"
+#endif
 // Hardware spans for the desktop. Application windows retain the LVGL driver.
 enum { HOME, START, FILES, SETTINGS, ABOUT };
 static int view,theme,storage;
@@ -205,7 +210,7 @@ static int nth(int k) {
 }
 static void menu(void) {
     roundbox(10,54,242,374,14,NAVY);
-    label_at(30,69,"MiliOS",MINT); label_at(190,69,"2.7",MUTED);
+    label_at(30,69,"MiliOS",MINT); label_at(190,69,DESK_VERSION,MUTED);
     for(int k=0;k<4;k++) {
         int i=nth(k),y=105+k*42;
         if(i<0) continue;
@@ -252,7 +257,7 @@ static void workspace_panel(void) {
         if(!row) label_at(104,170,"暂无文件",MUTED);
         label_at(104,364,storage?"只读列表":"点击文件启动应用",MUTED);
     } else {
-        label_at(104,134,"MiliOS  2.7",MINT);
+        label_at(104,134,"MiliOS  " DESK_VERSION,MINT);
         label_at(104,181,"MiliCore S1     /     RV32IMA     4 x 75 MHz",WHITE);
         label_at(104,222,"FreeRTOS SMP     /     DDR3  256 MiB",WHITE);
         label_at(104,263,"HDMI     640 x 480     RGB565",WHITE);
@@ -297,7 +302,7 @@ static void workspace_draw(void) {
         label_at(565,448,local_time,WHITE);
     } else {
         disk(499,458,4,MINT);
-        label_at(515,448,"MiliOS   2.7",WHITE);
+        label_at(515,448,"MiliOS   " DESK_VERSION,WHITE);
     }
     if(view==START) menu();
     else if(view>=FILES) workspace_panel();

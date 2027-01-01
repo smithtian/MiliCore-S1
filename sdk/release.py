@@ -5,14 +5,14 @@ import hashlib
 import subprocess as sp
 from mc import ROOT, SDK, KERNEL, REV, build
 
-dest=ROOT/'build/MiliCore-S1-SDK-2.7.zip'
+dest=ROOT/'build/MiliCore-S1-SDK-2.8.zip'
 if sp.check_output(['git','rev-parse','HEAD'],cwd=KERNEL,text=True).strip()!=REV:
     raise RuntimeError('Wrong kernel version')
 sp.run(['git','diff','--exit-code','HEAD'],cwd=KERNEL,check=True)
 
 if 'All user specified timing constraints are met.' not in (ROOT/'build/timing.rpt').read_text():
     raise RuntimeError('Check timing before packaging the FPGA image')
-# Hardware stays on the released 2.6 bitstream.
+
 manifest=[]
 with ZipFile(dest.with_suffix('.tmp'),'w',compression=ZIP_DEFLATED,compresslevel=5) as z:
     def add(p, name=None):
@@ -36,7 +36,16 @@ with ZipFile(dest.with_suffix('.tmp'),'w',compression=ZIP_DEFLATED,compresslevel
     revision=ROOT/'build/LVGL-REV'
     revision.write_text(lvbuild.REV)
     add(revision,'build/lvgl/REV')
-    add(ROOT/'V27.md','START-HERE.md')
+    import netbuild
+    netbuild.flags()
+    add(netbuild.LW/'COPYING')
+    for f in sorted((netbuild.LW/'src').rglob('*')):
+        if f.is_file() and f.suffix in ('.h','.c'):
+            add(f)
+    marker=ROOT/'build/LWIP-REV'
+    marker.write_text(netbuild.REV)
+    add(marker,'build/lwip/REV')
+    add(ROOT/'V28.md','START-HERE.md')
     for f in sorted(ROOT.glob('*.md')):
         add(f)
     for name in ('board.bit','area.rpt','timing.rpt','route.rpt','stage2.mci','ddr_app.elf',

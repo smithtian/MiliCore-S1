@@ -10,7 +10,7 @@ static lv_indev_drv_t mouse_driver;
 static lv_indev_data_t pointer;
 static lv_obj_t *panel,*windows[4],*tabs[4];
 static int action,window_count;
-static unsigned draw_count;
+static volatile unsigned draw_count;
 static const unsigned ink=0x10243a, sea=0x59e5bd, snow=0xf1f7fc, dim=0xa6bfd5;
 static void flush(lv_disp_drv_t *d,const lv_area_t *a,lv_color_t *src) {
     int width=a->x2-a->x1+1;

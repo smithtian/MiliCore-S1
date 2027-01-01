@@ -109,6 +109,10 @@ def build(project, debug=False):
         flags+=lvbuild.prepare()
         objects=lvbuild.objects(ZIG,flags)
         files.append(ROOT/'milios/libc.c')
+    if config.get('ethernet'):
+        import netbuild
+        flags+=netbuild.flags()+['-DMC_ETHERNET']
+        objects+=netbuild.objects(ZIG,flags)
     commands=[]
     for i,src in enumerate(files):
         obj=out/f'{i}.o'
@@ -138,7 +142,7 @@ def main():
         p=sub.add_parser(name)
         if name=='new':
             p.add_argument('path',type=Path)
-            p.add_argument('-t','--template',choices=['blink','cpp','loopback','smp','shell','hello','pulse','colors','counter','desktop'],default='blink')
+            p.add_argument('-t','--template',choices=['blink','cpp','loopback','smp','shell','hello','pulse','colors','counter','desktop','vnc'],default='blink')
         if name in ('ram','flash','build'):
             p.add_argument('path',type=Path,nargs='?',default=Path.cwd())
             p.add_argument('--debug',action='store_true')

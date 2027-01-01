@@ -44,6 +44,9 @@ static int valid(const char *p) {
 #ifdef MILIOS_GUI
 #include "files.h"
 #include "workspace.h"
+#ifdef MC_ETHERNET
+#include "net/port.h"
+#endif
 // Called only while idle and holding the console mutex. Emit RGB565 runs.
 static void capture_screen(void) {
     unsigned mode=MC_VIDEO_STATUS&3;
@@ -159,6 +162,24 @@ static void command(char *cmd) {
 #endif
         printf("ls | put NAME | run NAME | stop | rm NAME | status | !\r\n"); return;
     }
+#ifdef MC_ETHERNET
+    if(same(cmd,"vnc")) {
+        unsigned flags=ETH_REG(0);
+        if((flags&65535)!=0x4d45) { printf("ERR MAC\r\n"); return; }
+        if(same(name,"phy") && (!vnc_enabled || net_ready)) {
+            for(unsigned phy=1;phy<=7;phy++) {
+                unsigned id=md_read(phy,2);
+                if(id!=0 && id!=65535) printf("PHY %u %04x %04x BMSR=%04x STAT=%04x\r\n",
+                    phy,id,md_read(phy,3),md_read(phy,1),md_read(phy,26));
+            }
+        } else if(same(name,"on")) vnc_enabled=1;
+        else if(same(name,"off")) { vnc_enabled=0; xQueueReset(controls); }
+        else if(*name) { printf("ERR VNC\r\n");return; }
+        printf("OK VNC %s ready=%u viewer=%u rx=%u tx=%u flags=%x\r\n",
+               vnc_enabled?"on":"off",net_ready,online,rx_packets,tx_packets,flags);
+        return;
+    }
+#endif
     if(same(cmd,"ls")) {
         for(unsigned i=0;i<SLOTS;i++) if(catalog[i].size)
             printf("FILE %s %u %x\r\n",catalog[i].name,catalog[i].size,catalog[i].crc);
@@ -280,7 +301,17 @@ static void console(void *unused) {
     printf("MX01 READY\r\n");
     for(;;) {
         int c=mc_poll();
-        if(c==-1) continue;
+        if(c==-1) {
+#ifdef MC_ETHERNET
+            unsigned key;
+            if(!n && xQueueReceive(controls,&key,0)==pdPASS) {
+                xSemaphoreTake(output,portMAX_DELAY);
+                dispatch(key);
+                xSemaphoreGive(output);
+            }
+#endif
+            continue;
+        }
         if(c==-2) { n=sizeof(input); continue; }
         if(c==8 || c==127) { if(n && n<sizeof(input)) n--; continue; }
         if(c!='\n' && c!='\r') {
@@ -305,6 +336,11 @@ int main(void) {
     configASSERT(output);
     configASSERT(xTaskCreateAffinitySet(execute,"mx",4096,NULL,1,2,&worker)==pdPASS);
     configASSERT(xTaskCreateAffinitySet(console,"shell",4096,NULL,2,1,NULL)==pdPASS);
+#ifdef MC_ETHERNET
+    controls=xQueueCreate(16,sizeof(unsigned));
+    configASSERT(controls);
+    configASSERT(xTaskCreateAffinitySet(network,"ethernet",4096,NULL,2,4,NULL)==pdPASS);
+#endif
     vTaskStartScheduler();
     configASSERT(0);
 }

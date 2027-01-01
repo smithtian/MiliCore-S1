@@ -17,7 +17,8 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651, parameter bi
  output wire [31:0] drive,enable, inout wire [3:0] flash_dq, output wire flash_cs,flash_clk,
  output wire [64:0] ddr_req,input wire [34:0] ddr_rsp,
  input wire [47:0] debug_cmd, output wire [43:0] debug_status,
- output logic [1:0] video_mode, input wire [3:0] video_state);
+ output logic [1:0] video_mode, input wire [3:0] video_state,
+ output wire [45:0] net_bus,input wire [31:0] net_in);
  wire trip;
  wire reset=cold_reset || trip;
  logic watchdog_boot;
@@ -117,6 +118,8 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651, parameter bi
    data[10:0],flash_dq,flash_cs,flash_clk,flash_busy,flash_rx);
  wire io_error;
  wire console=address[31:3]==29'h4000200;
+ wire net_sel=address[31:12]==20'h20006;
+ assign net_bus={accept && net_sel,&mask,address[11:0],data};
  wire io_region=address[31:12]==20'h20004 || console;
  wire [11:0] offset=console ? {9'h020,address[2:0]} : address[11:0];
  peripherals #(.DIV(DIV)) io(clk,reset,accept && io_region,offset,mask,data,
@@ -194,7 +197,8 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651, parameter bi
            busy<=0; ddr_wait<=1; ddr_age<=0;
            ddr_payload<={mask,data,ddr_address};
          end else err<=1;
-       end else if(io_region) begin
+       end else if(net_sel) reply<=net_in;
+       else if(io_region) begin
          reply<=io_result; err<=io_error;
          if(offset==12'h620) begin
            reply<={30'b0,ddr_timeout,ddr_ok}; err<=|mask;
@@ -261,6 +265,8 @@ module soc #(parameter IMAGE="demo.hex", parameter integer DIV=651, parameter bi
 endmodule
 
 module board #(parameter bit COMPACT=1)(input wire I_sysclk,I_rstn, input wire uart_rx, output wire uart_tx,
+             output wire eth_mdc,inout wire eth_mdio,input wire eth_rxc,eth_ctl,input wire [3:0] eth_d,
+             output wire eth_txc,eth_en,eth_reset_n,output wire [3:0] eth_q,
              output wire [3:0] hdmi_p,hdmi_n,output wire [3:0] O_led,inout wire [31:0] fep,
              inout wire [3:0] flash_dq, output wire flash_cs,
              output wire [13:0] ddr3_addr, output wire [2:0] ddr3_ba,
@@ -276,6 +282,7 @@ module board #(parameter bit COMPACT=1)(input wire I_sysclk,I_rstn, input wire u
  for(genvar k=0;k<32;k=k+1)
    assign fep[k]=enable[k] ? drive[k] : 1'bz;
  wire clk,locked;
+ wire [45:0] net_bus; wire [31:0] net_in;
  wire [1:0] video_mode;
  wire [3:0] video_state;
  (* ASYNC_REG="TRUE" *) logic [3:0] video_meta,video_sync;
@@ -299,10 +306,14 @@ module board #(parameter bit COMPACT=1)(input wire I_sysclk,I_rstn, input wire u
  wire [15:0] wmask;
  wire [2:0] cmd;
  wire en,wren,ready,wready,rvalid,rend;
+ wire shift_raw,shifted;
  wire pix,fast,px_raw,fast_raw,pfb,video_locked;
- PLLE2_BASE #(.CLKIN1_PERIOD(20.0),.CLKFBOUT_MULT(20),.CLKOUT0_DIVIDE(40),.CLKOUT1_DIVIDE(8))
-   vpll(.CLKIN1(sys50),.CLKFBIN(pfb),.CLKFBOUT(pfb),.CLKOUT0(px_raw),.CLKOUT1(fast_raw),
+ PLLE2_BASE #(.CLKIN1_PERIOD(20.0),.CLKFBOUT_MULT(20),.CLKOUT0_DIVIDE(40),.CLKOUT1_DIVIDE(8),.CLKOUT2_DIVIDE(40),.CLKOUT2_PHASE(90.0))
+   vpll(.CLKIN1(sys50),.CLKFBIN(pfb),.CLKFBOUT(pfb),.CLKOUT0(px_raw),.CLKOUT1(fast_raw),.CLKOUT2(shift_raw),
         .LOCKED(video_locked),.PWRDWN(1'b0),.RST(!I_rstn));
+ BUFG phase_buffer(.I(shift_raw),.O(shifted));
+ mc_lan lan(clk,sync[2] || !video_locked,pix,shifted,eth_rxc,eth_d,eth_ctl,
+     eth_mdc,eth_mdio,eth_txc,eth_q,eth_en,eth_reset_n,net_bus,net_in);
  BUFG pixel_buffer(.I(px_raw),.O(pix));
  BUFG serial_buffer(.I(fast_raw),.O(fast));
  (* ASYNC_REG="TRUE" *) logic [3:0] pixel_reset=15;
@@ -341,7 +352,7 @@ module board #(parameter bit COMPACT=1)(input wire I_sysclk,I_rstn, input wire u
 `else
  assign clk=I_sysclk; // drive board-level RTL simulations with the internal clock
  assign locked=1'b1;
- assign ddr_rsp=0; assign video_state=0;
+ assign ddr_rsp=0; assign video_state=0; assign net_in=0;
 `endif
  always_ff @(posedge clk) sync<={sync[1:0],!I_rstn || !locked};
  wire [47:0] debug_cmd;
@@ -354,7 +365,7 @@ module board #(parameter bit COMPACT=1)(input wire I_sysclk,I_rstn, input wire u
 `else
  assign debug_cmd=0;
 `endif
- soc #(.DIV(651),.COMPACT(COMPACT),.IMAGE(COMPACT ? "compact.hex" : "demo.hex")) dut(clk,sync[2],1'b0,O_led,uart_rx,uart_tx,fep,drive,enable,flash_dq,flash_cs,flash_clk,ddr_req,ddr_rsp,debug_cmd,debug_status,video_mode,video_sync);
+ soc #(.DIV(651),.COMPACT(COMPACT),.IMAGE(COMPACT ? "compact.hex" : "demo.hex")) dut(clk,sync[2],1'b0,O_led,uart_rx,uart_tx,fep,drive,enable,flash_dq,flash_cs,flash_clk,ddr_req,ddr_rsp,debug_cmd,debug_status,video_mode,video_sync,net_bus,net_in);
 endmodule
 // Single-byte receiver. Reading DATA clears sticky errors. Keep the oldest
 // unread byte on overrun. A simultaneous read and arrival takes the new byte.

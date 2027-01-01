@@ -7,3 +7,4 @@ int memcmp(const void *,const void *,size_t);
 char *strcpy(char *,const char *);
 int strcmp(const char *,const char *);
 void *memmove(void *,const void *,size_t);
+int strncmp(const char *,const char *,size_t);

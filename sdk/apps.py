@@ -87,11 +87,14 @@ def line(port,seconds=20):
 
 
 def request(port,action,name='',image=None,emit=print):
-    if action not in ('ls','start','deskfiles','settings','about','files','save','forget','status','home','bars','run','rm','stop','put'):
+    if action not in ('ls','start','deskfiles','settings','about','files','save','forget','status','vnc','home','bars','run','rm','stop','put'):
         raise ValueError('Invalid command')
     if action in ('run','rm','put','save','forget'):
         if not re.fullmatch('[a-zA-Z0-9_-]{1,15}',name):
             raise ValueError('Use 1-15 letters, digits, _ or -')
+    elif action=='vnc':
+        if name not in ('','on','off','phy'):
+            raise ValueError('Invalid VNC option')
     elif name:
         raise ValueError('Unexpected argument')
     if action=='put' and (not image or image!=pack(image[12:])):
@@ -127,10 +130,12 @@ def connect(device):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     sub=parser.add_subparsers(dest='cmd',required=True)
-    for action in ('setup','new','build','ports','ls','start','deskfiles','settings','about','files','save','forget','status','home','bars','put','run','stop','rm','console'):
+    for action in ('setup','new','build','ports','ls','start','deskfiles','settings','about','files','save','forget','status','vnc','home','bars','put','run','stop','rm','console'):
         p=sub.add_parser(action)
         if action in ('new','build'):
             p.add_argument('project',type=Path)
+        if action=='vnc':
+            p.add_argument('name',nargs='?',default='',choices=['','on','off','phy'])
         if action=='new':
             p.add_argument('-t',choices=['hello','pulse','colors','counter'],default='hello')
         if action not in ('setup','new','build','ports'):

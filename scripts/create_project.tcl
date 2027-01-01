@@ -14,7 +14,7 @@ if {![file exists $project]} {
 open_project $project
 set mig [file join $root build ddr_ip ddr_ip.srcs sources_1 ip ddr_mig ddr_mig.xci]
 if {![file exists $mig]} {error "Generate MIG first using scripts/mig.tcl from build/"}
-foreach src [list $root/rtl/ddr_bridge.sv $root/rtl/debug_scan.sv $root/rtl/milicore_video.sv $mig] {
+foreach src [list $root/rtl/ddr_bridge.sv $root/rtl/debug_scan.sv $root/rtl/milicore_video.sv $root/rtl/ethernet.sv $mig] {
     if {![llength [get_files -quiet [file tail $src]]]} {add_files -norecurse $src}
 }
 if {[file exists $root/build/compact.hex]} {
